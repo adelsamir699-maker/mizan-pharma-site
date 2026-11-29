@@ -1830,7 +1830,8 @@
     // 🆕 بناء 214: حسابا الشيكات (1.1.7 و2.1.4) موجودان في الشجرة دايمًا
     ensureChecksAccounts();
     // 🧹 بناء 264: شفاء أي ترحيل مكرّر لنفس المستند في القيود المحمّلة من القرص
-    try { jrnDedupeHeal({ silent: true }); } catch (e) { }
+    try { jrnDedupeHeal(); } catch (e) { }
+    try { auditAccountTreeWarnings(); } catch (e) { }
   }
 
   // 🆕 بناء 232: بصمة الصف = الحقول اللي فعلاً بتترفع للسحابة (بدون حقول محلية).
@@ -20267,7 +20268,33 @@ id: nextVoucherId(),
   }
 
   function nextAccountCode() {
-    return "ACC-" + String(accounts.length + 1).padStart(3, "0");
+    // 🛡 منع تكرار الكود بعد الحذف/المزامنة: أول رقم ACC-xxx غير مستخدم فعليًا.
+    const used = {};
+    accounts.forEach((a) => { used[String(a && a.code || "")] = 1; });
+    let n = accounts.length + 1;
+    while (used["ACC-" + String(n).padStart(3, "0")]) n++;
+    return "ACC-" + String(n).padStart(3, "0");
+  }
+
+  // 🛡 تحذير ظاهر بدل المرور الصامت: كود مكرر / افتتاحي سالب لأصل أو مصروف
+  const accountWarned = {};
+  function warnAccountOnce(key, msg) {
+    if (accountWarned[key]) return;
+    accountWarned[key] = 1;
+    try { toast(msg, "warning"); } catch (e) { }
+    try { console.warn("[MIZAN] " + msg); } catch (e) { }
+  }
+  function auditAccountTreeWarnings() {
+    if (!Array.isArray(accounts)) return;
+    const seen = {};
+    accounts.forEach((a) => {
+      if (!a) return;
+      const code = String(a.code || "").trim();
+      if (code && seen[code]) warnAccountOnce("dup:" + code, "تحذير: كود الحساب " + code + " مكرر في شجرة الحسابات — راجع الدليل.");
+      if (code) seen[code] = 1;
+      if ((a.type === "asset" || a.type === "expense") && Number(a.openingBalance) < 0)
+        warnAccountOnce("neg:" + code, "تحذير: رصيد افتتاحي سالب في الحساب " + code + " «" + (a.nameAr || "") + "» — راجعه.");
+    });
   }
 
   function renderAccounts() {
@@ -20325,11 +20352,35 @@ id: nextVoucherId(),
       toast("اسم الحساب مطلوب.", "warning");
       return;
     }
-    const type = $("#aType").value;
+    let type = $("#aType").value;
     const opening = moneyVal("#aOpening") || 0;
+    const code = $("#aCode").value.trim() || nextAccountCode();
+    // 🛡 منع تكرار الكود: رسالة ظاهرة ووقف للحفظ (مش تمرير صامت)
+    const codeOwner = accounts.find((x) => x && x.id !== editingAccountId && String(x.code).trim() === code);
+    if (codeOwner) {
+      toast("كود الحساب " + code + " مستخدم بالفعل بواسطة «" + codeOwner.nameAr + "». غيّر الكود قبل الحفظ.", "warning");
+      return;
+    }
+    // 🛡 الاسم بيقول «مصروف/إيجار/تكلفة» والنوع أصل ⇒ موافقة صريحة أو تصحيح، مش حفظ غلط
+    if (/مصروف|إيجار|ايجار|تكلفة/.test(name) && type !== "expense" && type !== "revenue") {
+      const ok = (typeof window !== "undefined" && typeof window.confirm === "function")
+        ? window.confirm("اسم الحساب («" + name + "») بيوحي إنه مصروف، لكن النوع المختار «" + type + "».\nاضغط موافق عشان يتحفظ كـ«مصروف»، أو إلغاء وغيّر النوع بنفسك.")
+        : false;
+      if (!ok) {
+        toast("ما اتحفظش: راجع نوع الحساب — المطلوب «مصروف».", "warning");
+        return;
+      }
+      type = "expense";
+      $("#aType").value = "expense";
+    }
+    // 🛡 أصل/مصروف افتتاحه مدين — السالب هنا كان بيتحفظ صامتًا ويعمل رصيد سالب
+    if ((type === "asset" || type === "expense") && opening < 0) {
+      toast("رصيد افتتاحي سالب لحساب " + (type === "asset" ? "أصل" : "مصروف") + " ممنوع. أدخل قيمة موجبة أو صفر.", "warning");
+      return;
+    }
     if (editingAccountId) {
       const a = accounts.find((x) => x.id === editingAccountId);
-      a.code = $("#aCode").value.trim();
+      a.code = code;
       a.nameAr = name;
       a.type = type;
       a.parentId = parseInt($("#aParent").value, 10) || 0;
@@ -20340,7 +20391,7 @@ id: nextVoucherId(),
     } else {
       accounts.push({
         id: nextAccountId(),
-        code: $("#aCode").value.trim() || nextAccountCode(),
+        code: code,
         nameAr: name,
         type: type,
         parentId: parseInt($("#aParent").value, 10) || 0,
@@ -22854,7 +22905,14 @@ id: nextVoucherId(),
   function ensurePartnerLeaf(parent, name, opening) {
     let a = accounts.find((x) => isEquityAcc(x) && Number(x.parentId) === Number(parent.id) && x.nameAr === name);
     if (!a) {
-      a = { id: nextAccountId(), code: nextChildCode(parent, "3"), nameAr: name, type: "equity", parentId: parent.id, openingBalance: 0, isActive: true };
+      const code = nextChildCode(parent, "3");
+      const clash = accounts.find((x) => String(x && x.code || "").trim() === code);
+      if (clash) {
+        // 🛡 بدل ما نضيف حساب تاني بنفس الكود (خطأ صامت) — تحذير ظاهر واستخدام الموجود.
+        warnAccountOnce("partner:" + code + ":" + name, "تحذير: كود " + code + " مستخدم بالفعل بواسطة «" + (clash.nameAr || "") + "» — ما اتنشأش حساب شريك مكرر. راجع الشجرة.");
+        return clash;
+      }
+      a = { id: nextAccountId(), code: code, nameAr: name, type: "equity", parentId: parent.id, openingBalance: 0, isActive: true };
       accounts.push(a);
     }
     // الرصيد الافتتاحي = رأس المال/المسحوبات المسجّلة للشريك، وبيتثبّت مرة واحدة:
@@ -29067,6 +29125,7 @@ const pwEye = document.getElementById("btnShowPass");
     if (changed.indexOf("products") >= 0) productsMarkAllDirty();
     accountsSyncInit();
     if (changed.indexOf("accounts") >= 0) accountsMarkAllDirty();
+    try { auditAccountTreeWarnings(); } catch (e) { }
     salesSyncInit();
     if (changed.indexOf("sales") >= 0) salesMarkAllDirty();
     journalSyncInit();
@@ -29077,7 +29136,7 @@ const pwEye = document.getElementById("btnShowPass");
        وبنكتب الطابور على القرص (outbox) فالطلب بيعيد نفسه لو النت وقع — وإلا القيد المكرر
        كان هيرجع مع أول سحب ونخصم أثره تاني. */
     try {
-      const healed = jrnDedupeHeal({ silent: true });
+      const healed = jrnDedupeHeal();
       if (healed && (healed.dropped || healed.renumbered)) {
         journalTrackChanges();
         if (journalPusher.state.dirty.size || journalPusher.state.removed.size) journalQueuePush(100);
