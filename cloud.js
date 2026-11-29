@@ -1879,7 +1879,7 @@
         // 🆕 ترحيل ٣٤: سطران الخزنة بنفس الرقم المحلي = نفس الحساب اتكرّر على السحابة.
         // نعرض واحد منهم بس (اللي عليه local_id صريح) — ما نرقمش التاني من جديد،
         // لأن الترقيم الجديد كان بيولّد سطرًا ثالثًا في كل جلسة (ده كان بيت التكرار).
-        if (n === "treasury") pairs = dedupeTreasury(pairs);
+        if (n === "treasury") pairs = dedupeTreasury(pairs, n);
         assignLocalIds(n, pairs.map(function (p) { return p.loc; }));
         W[n] = pairs.map(function (p) { return p.loc; });
         // 🧱 بناء 248: الجدول ده وصل فعلًا ⇒ أي ترحيل/إعادة حساب مبنية عليه بقت مسموحة.
@@ -1898,8 +1898,11 @@
   }
 
   // 🆕 ترحيل ٣٤: إزالة تكرار أسطر الخزينة عند القراءة.
+  // 🧱 بناء 286: كمان بنلمّ «إنستا باي» المكرّر بالاسم (٣ نسخ في شاشة الترحيل) في سطر واحد —
+  // بنحتفظ بهوية السطر الأقدم/الصريح، ونجمع الرصيدين في سطر واحد، ونعلّم القادمين منهم
+  // في `mergedFromIds` عشان طبقة التطبيق تعيد توجيه أي حركة قديمة عليهم (مفيش فلوس ضايعة).
   // pairs = [{ loc: السطر المحلي, raw: سطر السحابة }] — بنفضّل السطر اللي عليه local_id صريح.
-  function dedupeTreasury(pairs) {
+  function dedupeTreasury(pairs, table) {
     var byId = {}, kept = [];
     (pairs || []).forEach(function (p) {
       var k = Number(p.loc.id);
@@ -1912,6 +1915,44 @@
         byId[k] = p;
       }
     });
+    if (table === "treasury") {
+      var nameKey = function (s) {
+        return String(s || "").replace(/[\u064B-\u065F\u0670\u0640\s\-_()]/g, "")
+          .replace(/أ/g, "ا").replace(/إ/g, "ا").replace(/آ/g, "ا").replace(/ة/g, "ه").toLowerCase();
+      };
+      var groups = {}, order = [];
+      kept.forEach(function (p) {
+        if (!p || !p.loc || p.loc.type !== "instapay") return;
+        var k = nameKey(p.loc.name);
+        if (!k) return;
+        if (!groups[k]) { groups[k] = []; order.push(k); }
+        groups[k].push(p);
+      });
+      order.forEach(function (k) {
+        var g = groups[k];
+        if (!g || g.length < 2) return;
+        var survivor = g.slice().sort(function (a, b) {
+          var ae = (a.raw && a.raw.local_id != null) ? 0 : 1;
+          var be = (b.raw && b.raw.local_id != null) ? 0 : 1;
+          return ae - be || Number(a.loc.id) - Number(b.loc.id);
+        })[0];
+        var bal = 0, op = 0, gone = [], goneSet = {};
+        g.forEach(function (p) {
+          bal += Number(p.loc.balance || 0);
+          op += Number(p.loc.openingBalance || 0);
+          goneSet[p.loc.id] = true;
+          if (p !== survivor) gone.push(Number(p.loc.id));
+        });
+        survivor.loc.balance = Math.round(bal * 100) / 100;
+        survivor.loc.openingBalance = Math.round(op * 100) / 100;
+        if (gone.length) {
+          survivor.loc.mergedFromIds = (survivor.loc.mergedFromIds || []).concat(gone);
+        }
+        var at = kept.indexOf(survivor);
+        kept = kept.filter(function (p) { return !goneSet[p.loc.id]; });
+        kept.splice(Math.max(0, at), 0, survivor);
+      });
+    }
     return kept;
   }
 
@@ -2040,7 +2081,12 @@
     if (!meta || !DATA.isOnline() || !DATA.client() || !DATA.loadLazy) return Promise.resolve(null);
     return DATA.loadLazy(name).then(function (rows) {
       rememberIds(name, rows);
-      var mapped = (rows || []).map(function (r) { return meta.fromCloud(r); }).filter(function (x) { return x && x.id != null; });
+      // 🧱 بناء 286: سحب الخزينة لازم يمرّ على نفس منقي التكرار بتاع الدخول،
+      // وإلا «تحديث من السحابة» يرجّع ٣ إنستا في نفس الجلسة بعد ما اتصلحوا.
+      var pairs = (rows || []).map(function (r) { return { loc: meta.fromCloud(r), raw: r }; })
+        .filter(function (p) { return p && p.loc && p.loc.id != null; });
+      if (name === "treasury") pairs = dedupeTreasury(pairs, name);
+      var mapped = pairs.map(function (p) { return p.loc; });
       if (!meta.itemsTable) return mapped;
       var itemsTable = meta.itemsTable;
       var parentField = meta.itemsParentField || PARENT_OF[itemsTable];

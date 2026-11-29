@@ -3221,22 +3221,118 @@
     syncToLocalDisk();
   }
 
-  // 🧾 بناء 190: ضمان وجود «إنستا باي» (خزينة نظام محمية) + «المحفظة» الافتراضية لأي شركة
-  // ناقصاها (شركات قديمة اتعملت قبل الترقية ٦٢). بتتنادى عند التحميل المحلي فقط — والشركات
-  // الجديدة بتاخدهم من بذرة القاعدة/`seedTreasury` أصلًا.
-  function ensureDefaultTreasuries() {
+  // 🧱 بناء 286: مصدر واحد لتنظيف بيانات الخزائن قبل أي شاشة تقرأها.
+  // المشكلة بلاغ المالك: قايمة الترحيل فيها ٣ «إنستا باي» ومفيش «الخزينة/النقدية».
+  // بنصلّح البيانات نفسها (مش القايمة بس) عشان كل النوافذ/الترحيلات تشوف نفس الحقيقة.
+  function treasuryNameKey(s) {
+    return String(s || "").replace(/[\u064B-\u065F\u0670\u0640\s\-_()]/g, "")
+      .replace(/أ/g, "ا").replace(/إ/g, "ا").replace(/آ/g, "ا").replace(/ة/g, "ه").toLowerCase();
+  }
+  // أي حركة كانت ماشية على نسخة ملغية بنحوّلها لهوية النسخة الباقية — الترحيل ما يتغيرش،
+  // بس بيبقى على نفس الخزينة (نفس حساب 1.1.2) بدل ما يضيع من إجمالي الخزينة.
+  function remapTreasuryRefs(fromIds, toId) {
+    if (!fromIds || !fromIds.length) return false;
+    const map = {};
+    fromIds.forEach((id) => {
+      const n = Number(id);
+      if (isFinite(n) && n > 0 && n !== Number(toId)) map[n] = Number(toId);
+    });
+    if (!Object.keys(map).length) return false;
+    let changed = false;
+    const fix = (rows) => {
+      if (!Array.isArray(rows)) return;
+      rows.forEach((r) => {
+        if (!r) return;
+        const n = Number(r.treasuryId);
+        if (isFinite(n) && map[n] != null && n !== map[n]) { r.treasuryId = map[n]; changed = true; }
+      });
+    };
+    [sales, purchases, saleReturns, purchaseReturns, txs, supplierTxs,
+      vouchers, checks, shifts, carTrips, journalEntries].forEach(fix);
+    return changed;
+  }
+  function collapseInstapayDuplicates() {
+    if (!Array.isArray(treasury)) return false;
+    let changed = false;
+    // 🧱 بناء 286/287: أولًا نلتقط اللي منقّي السحابة لمّه في `mergedFromIds`.
+    // رصيدها محسوب جوه سطر الباقي ⇒ نشيل نسخها المحلية قبل أي جمع تاني (ما نضيفهوش مرتين).
+    const mergedAway = new Set();
+    treasury.forEach((t) => {
+      if (!t || !Array.isArray(t.mergedFromIds) || !t.mergedFromIds.length) return;
+      if (remapTreasuryRefs(t.mergedFromIds, t.id)) changed = true;
+      t.mergedFromIds.forEach((id) => mergedAway.add(Number(id)));
+      delete t.mergedFromIds;
+      changed = true;
+    });
+    if (mergedAway.size) {
+      const before = treasury.length;
+      treasury = treasury.filter((t) => !mergedAway.has(Number(t.id)));
+      if (treasury.length !== before) changed = true;
+    }
+    // ثم أي تكرار اتعمل محليًا / جاي من سحب قديم.
+    const groups = new Map();
+    treasury.forEach((t) => {
+      if (!t || t.type !== "instapay") return;
+      const k = treasuryNameKey(t.name) || ("#" + t.id);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(t);
+    });
+    groups.forEach((g) => {
+      if (g.length < 2) return;
+      // الهوية والرصيد والعلامة بتاعة النسخة الباقية تفضل زي ما هي (ما نرقّمهاش من جديد).
+      const survivor = g.slice().sort((a, b) => {
+        const as = a.system ? 0 : 1, bs = b.system ? 0 : 1;
+        return as - bs || Number(a.id) - Number(b.id);
+      })[0];
+      let bal = 0, op = 0;
+      const gone = [];
+      g.forEach((t) => {
+        bal += round2(t.balance);
+        op += round2(t.openingBalance);
+        if (t !== survivor) gone.push(t.id);
+      });
+      survivor.balance = round2(bal);
+      survivor.openingBalance = round2(op);
+      survivor.system = true;
+      if (remapTreasuryRefs(gone, survivor.id)) changed = true;
+      const goneSet = new Set(gone.map(Number));
+      treasury = treasury.filter((t) => !goneSet.has(Number(t.id)));
+      changed = true;
+    });
+    return changed;
+  }
+
+  // 🧾 بناء 190 / 🧱 286: ضمان وجود «الخزينة/الصندوق الرئيسي» + «إنستا باي» (خزينة نظام محمية)
+  // لأي شركة ناقصاهم (شركات قديمة اتعملت قبل الترقية ٦٢ أو جاي من سحابة قديمة).
+  // `opts.silent` = إصلاح الذاكرة/التخزين المحلي فقط أثناء «تحديث من السحابة» (السحب قراءة).
+  function ensureDefaultTreasuries(opts) {
     try {
       if (!Array.isArray(treasury)) return;
-      let changed = false;
-      if (!treasury.some((t) => t && t.type === "instapay")) {
+      let changed = collapseInstapayDuplicates();
+      if (!treasury.some((t) => t && t.type === "cash")) {
         // 🧱 بناء 240: رقم محجوز في الأرضية الدائمة (`detUuid("treasury", id)`)
-        treasury.push({ id: idFloorTake("treasury", treasury),
-          name: "إنستا باي", type: "instapay", balance: 0, system: true });
+        treasury.push({ id: idFloorTake("treasury", treasury), name: "الصندوق الرئيسي",
+          type: "cash", balance: 0, openingBalance: 0, isActive: true });
+        changed = true;
+      }
+      if (!treasury.some((t) => t && t.type === "instapay")) {
+        treasury.push({ id: idFloorTake("treasury", treasury), name: "إنستا باي",
+          type: "instapay", balance: 0, openingBalance: 0, system: true, isActive: true });
         changed = true;
       } else {
         treasury.filter((t) => t && t.type === "instapay").forEach((t) => { if (!t.system) { t.system = true; changed = true; } });
       }
-      if (changed) saveTreasury();
+      if (!changed) return;
+      if (opts && opts.silent) {
+        // السحب قراءة ⇒ لا رفع للسحابة، بس بنثبّت الإصلاح على القرص عشان ما يرجعش بالسحب الجاي.
+        [[LS_TREASURY, treasury], [LS_SALES, sales], [LS_PURCHASES, purchases],
+          [LS_SALE_RETURNS, saleReturns], [LS_PURCHASE_RETURNS, purchaseReturns],
+          [LS_TXS, txs], [LS_SUP_TXS, supplierTxs], [LS_VOUCHERS, vouchers],
+          [LS_CHECKS, checks], [LS_SHIFTS, shifts], [LS_CAR_TRIPS, carTrips],
+          [LS_JOURNAL, journalEntries]].forEach(([k, v]) => {
+          try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { }
+        });
+      } else saveTreasury();
     } catch (e) { }
   }
 
@@ -13100,6 +13196,13 @@
     const gone = (sets && sets.removed) || new Set();
     const byId = new Map();
     localArr.forEach(function (r) { if (r && r.id != null) byId.set(Number(r.id), r); });
+    // 🧱 بناء 287: منقّي الخزينة لمّ أسطر إنستا القديمة داخل سطر الباقي في `mergedFromIds`.
+    // لو اعتبرناها «لسه ما وصلتش للسحابة» هترجع للقايمة ويتضاف رصيدها تاني.
+    const mergedIds = new Set();
+    cloudArr.forEach(function (c) {
+      if (!c || !Array.isArray(c.mergedFromIds)) return;
+      c.mergedFromIds.forEach(function (id) { mergedIds.add(Number(id)); });
+    });
     const out = [];
     let changed = 0;
     cloudArr.forEach(function (c) {
@@ -13107,7 +13210,7 @@
       const id = Number(c.id);
       if (gone.has(id)) { changed++; return; }              // انحذف من الجهاز ده ⇒ ما ترجعوش
       const loc = byId.get(id) || null;
-      if (keep.has(id) && loc) { out.push(loc); return; }    // عليه تعديل معلّق ⇒ المحلي هو الأحدث
+      if (keep.has(id) && loc && !mergedIds.has(id)) { out.push(loc); return; } // عليه تعديل معلّق ⇒ المحلي هو الأحدث
       let row = c;
       if (typeof fixRow === "function") { try { row = fixRow(c, loc) || c; } catch (e) { row = c; } }
       out.push(row);
@@ -13115,6 +13218,7 @@
     });
     const seen = new Set();
     cloudArr.forEach(function (c) { if (c && c.id != null) seen.add(Number(c.id)); });
+    mergedIds.forEach(function (id) { seen.add(id); });
     localArr.forEach(function (r) {
       if (!r || r.id == null) return;
       const id = Number(r.id);
@@ -13391,6 +13495,11 @@
           try { recalculateSupplierBalances(); } catch (e) { }
         }
         if (touched["accounts"] && typeof accountsRebase === "function") { try { accountsRebase(); } catch (e) { } }
+        /* 🧱 بناء 286: منقّي السحابة بيلمّ تكرار الإنستا في `mergedFromIds`؛ نطبّقه هنا بصمت
+           عشان القايمة تتصلح في نفس الجلسة من غير ما «تحديث من السحابة» يكتب للسحابة. */
+        if (touched["treasury"] && typeof ensureDefaultTreasuries === "function") {
+          try { ensureDefaultTreasuries({ silent: true }); } catch (e) { }
+        }
         /* ⚠️ ممنوع recalculateTreasuryBalances هنا: بتنادي saveTreasury (رفع) — والسحب قراءة.
            رصيد الخزينة النازل من السحابة محسوب عند الجهاز اللي حفظ آخر حركة. */
         try { mirror(); } catch (e) { }
