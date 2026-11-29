@@ -461,6 +461,91 @@
     seed.forEach((r) => { dict[seedSignature(table, r)] = 1; });
     return arr.filter((r) => isSystemCashRow(r) || !dict[seedSignature(table, r)]);
   }
+  /* 🛡 بناء 309: الطابور الدائم (`mizan_outbox_v1:<org>`) وسجل «اللي وصل»
+     (`mizan_synced_rows_v1:<org>`) بره `LS_ALL_KEYS` ومقفلين بالشركة، فمسح الجداول
+     ما كانش بيلمسهم. لو المتصفح كان في وضع تجريبي قبل الدخول، صفوف الـ seed كانت
+     تتسجّل فيهم وترجع بعد الدخول عبر `healUnsynced`/`adoptCloud` فتُرفع للشركة
+     الجديدة وتحذف صفوفها الحقيقية في `syncOne`. هنا بنشيل **بس** الصفوف المطابقة
+     للتوقيع التجريبي — أي صف حقيقي معلّق (حتى لو نفس الرقم) يفضل زي ما هو. */
+  const QUEUE_SEED_TABLE = {
+    customers: "customers", suppliers: "suppliers", products: "products",
+    customer_txs: "txs", txs: "txs"
+  };
+  function seedIdsInRows(table, rows) {
+    const ids = new Set();
+    const seed = SEED_ROWS[table];
+    if (!Array.isArray(seed) || !Array.isArray(rows)) return ids;
+    const sigs = new Set();
+    seed.forEach((r) => { sigs.add(seedSignature(table, r)); });
+    rows.forEach((r) => {
+      if (!r || r.id == null || isSystemCashRow(r)) return;
+      if (sigs.has(seedSignature(table, r))) ids.add(Number(r.id));
+    });
+    return ids;
+  }
+  function seedIdsForQueueTable(name) {
+    const table = QUEUE_SEED_TABLE[name];
+    const ids = new Set();
+    if (!table) return ids;
+    // (١) جسم الصف المحفوظ في الطابور نفسه (أصدق مصدر بعد بناء 243)
+    try {
+      const entry = (outboxAll() || {})[name];
+      const p = entry && entry.p && typeof entry.p === "object" ? entry.p : {};
+      seedIdsInRows(table, Object.keys(p).map((id) => Object.assign({ id: Number(id) }, p[id]))).forEach((id) => ids.add(id));
+    } catch (e) { }
+    // (٢) الذاكرة الحالية (قبل مسح الجداول)
+    try { seedIdsInRows(table, outboxListOf(name)).forEach((id) => ids.add(id)); } catch (e) { }
+    // (٣) نسخة localStorage قبل ما `wipeLocalTables` تشيلها
+    try {
+      const ls = outboxLsKey(name);
+      const rows = ls ? JSON.parse(localStorage.getItem(ls) || "[]") : [];
+      seedIdsInRows(table, rows).forEach((id) => ids.add(id));
+    } catch (e) { }
+    return ids;
+  }
+  function sanitizeOrgQueues() {
+    const ok = typeof outboxKey === "function" ? outboxKey() : null;
+    if (ok) {
+      try {
+        const all = outboxAll() || {};
+        let changed = false;
+        Object.keys(all).forEach(function (name) {
+          const seedIds = seedIdsForQueueTable(name);
+          if (!seedIds.size) return;
+          const entry = all[name];
+          if (!entry || typeof entry !== "object") return;
+          const i0 = Array.isArray(entry.i) ? entry.i.length : 0;
+          const r0 = Array.isArray(entry.r) ? entry.r.length : 0;
+          if (Array.isArray(entry.i)) entry.i = entry.i.filter((raw) => !seedIds.has(Number(raw)));
+          if (Array.isArray(entry.r)) entry.r = entry.r.filter((raw) => !seedIds.has(Number(raw)));
+          if (entry.p && typeof entry.p === "object") {
+            Object.keys(entry.p).forEach(function (id) { if (seedIds.has(Number(id))) delete entry.p[id]; });
+          }
+          const i1 = Array.isArray(entry.i) ? entry.i.length : 0;
+          const r1 = Array.isArray(entry.r) ? entry.r.length : 0;
+          if (i1 || r1) all[name] = entry; else delete all[name];
+          if (i0 !== i1 || r0 !== r1 || (i0 === 0 && r0 === 0)) changed = true;
+        });
+        if (changed) localStorage.setItem(ok, JSON.stringify(all));
+      } catch (e) { }
+    }
+    const sk = typeof syncedKey === "function" ? syncedKey() : null;
+    if (sk) {
+      try {
+        const all = syncedAll() || {};
+        let changed = false;
+        Object.keys(all).forEach(function (name) {
+          const seedIds = seedIdsForQueueTable(name);
+          if (!seedIds.size || !Array.isArray(all[name])) return;
+          const before = all[name].length;
+          all[name] = all[name].filter((raw) => !seedIds.has(Number(raw)));
+          if (all[name].length !== before) changed = true;
+          if (!all[name].length) delete all[name];
+        });
+        if (changed) localStorage.setItem(sk, JSON.stringify(all));
+      } catch (e) { }
+    }
+  }
   // يشيل الأسطر التجريبية من الذاكرة والكاش (بلا أي رفع للسحابة) — يرجع عدد المحذوف
   function purgeDemoForCloudSession() {
     // 🛡 بناء 122: النطاق بقى كامل — جداول المحتوى الأربعة + مستخدم admin التجريبي
@@ -473,6 +558,7 @@
     const set = { customers: (v) => { customers = v; }, suppliers: (v) => { suppliers = v; },
       products: (v) => { products = v; }, txs: (v) => { txs = v; },
       users: (v) => { users = v; }, activity: (v) => { activity = v; } };
+    sanitizeOrgQueues();  // 🛡 بناء 309: نظّف الطابور/سجل «اللي وصل» قبل أي دمج سحابي
     let removed = 0;
     A.cleaning = true;   // منع أي رفع أثناء التنظيف (pushTable بيرجع أول حاجة)
     try {
@@ -491,6 +577,21 @@
   // مين كتب الحالة المحلية في المتصفح ده؟ (null = مجهولة/تجريبية)
   function localStateOrg() { try { return localStorage.getItem(LS_STATE_ORG); } catch (e) { return null; } }
   function stampStateOrg(org) { try { localStorage.setItem(LS_STATE_ORG, org || ""); } catch (e) { } }
+  /* 🛡 بناء 309: شركة جديدة = بيور، حتى لو اتعملت بنفس اسم شركة قديمة محذوفة.
+     العلامة دي بتتكتب **بس** في «إضافة شركة جديدة» بمعرّف الشركة اللي السحابة رجّعته،
+     وحارس العزل بيستهلكها أول دخول للشركة دي على المتصفح: يمسح كل كاش وطابور
+     قديم ويختم الحالة بالمعرف الجديد قبل أي سحب/رفع. الاستعادة الصريحة لشركة
+     موجودة ما بتكتبهاش، فبياناتها اللي طلبها المالك ما تتلمسش. */
+  const LS_NEW_ORG_CLEAN = "mizan_new_org_clean_v1";
+  function markNewOrgClean(orgId) { try { localStorage.setItem(LS_NEW_ORG_CLEAN, String(orgId || "")); } catch (e) { } }
+  function newOrgCleanPending(org) {
+    try { return !!org && localStorage.getItem(LS_NEW_ORG_CLEAN) === String(org); } catch (e) { return false; }
+  }
+  function clearNewOrgClean(org) {
+    try {
+      if (!org || localStorage.getItem(LS_NEW_ORG_CLEAN) === String(org)) localStorage.removeItem(LS_NEW_ORG_CLEAN);
+    } catch (e) { }
+  }
 
   /* ============ 🛡 بناء 122: قاعدة المالك — شركة حقيقية = فاضية ١٠٠٪ ============ */
   // قرار المالك (02/10): «اعمل القاعده ان اى شركه تنشا فيما بعد تكون فاضية 100%
@@ -525,6 +626,7 @@
      تفريغ المالك للشركة (applyResetEpoch) لازم يمسحه — وإلا الصفوف المحفوظة على القرص
      ترجع ترفع نفسها بعد التفريغ. أي مسح تاني (دخول/تبديل شركة/ختم ناقص) بيسيبه حيًّا. */
   function wipeLocalTables(opts) {
+    sanitizeOrgQueues();  // 🛡 بناء 309: حالة بلا ختم = طابور قديم من حساب تاني — شيل بس أثر الـ seed
     A.cleaning = true;
     try {
       LS_ALL_KEYS.forEach((k) => { try { localStorage.removeItem(k); } catch (e) { } });
@@ -8670,6 +8772,16 @@
     const nameAr = $("#fPNameAr").value.trim();
     if (!nameAr) {
       toast("يرجى كتابة اسم الصنف بالعربية.", "warning");
+      return;
+    }
+    // 🛡 بناء 309: ممنوع صنفين بنفس الاسم في نفس الشركة — زي منع تكرار الباركود تمامًا.
+    // المقارنة بـ normalizeAr عشان الهمزات/المسافات ما تسمحش بنسخة تانية، والصنف
+    // اللي بنعدّله مستثنى عشان تقدر تحفظ السعر/الكمية من غير ما تغيّر الاسم.
+    const nameClash = products.find((p) =>
+      !(editingProductId != null && Number(p.id) === Number(editingProductId)) &&
+      normalizeAr(p.nameAr) === normalizeAr(nameAr));
+    if (nameClash) {
+      toast("اسم الصنف مستخدم بالفعل: " + (nameClash.nameAr || nameClash.code) + " — اختار اسم مختلف.", "warning");
       return;
     }
     const category = $("#fPCategory").value;
@@ -20905,14 +21017,25 @@ id: nextVoucherId(),
     const income = simpleMode === "income";
     const type = income ? "revenue" : "expense";
     $("#simpleTitle").textContent = income ? "➕ تسجيل إيرادات" : "➖ تسجيل مصروفات";
-    $("#lblSimpleItem").textContent = income ? "بند الإيراد: *" : "البند المنصرف عليه: *";
+    $("#lblSimpleItem").textContent = income ? "بند الإيراد (من شجرة الحسابات): *" : "البند المنصرف عليه (من شجرة الحسابات): *";
     $("#lblSimpleTreasury").textContent = income ? "قبض في: *" : "دفع من: *";
-    $("#simpleItem").value = "";
+    const itemSel = $("#simpleItem");
+    itemSel.innerHTML = "";
+    const items = leafItemAccounts(type);
+    const ph = document.createElement("option");
+    ph.value = "";
+    ph.textContent = items.length ? "— اختر البند من شجرة الحسابات —" : "— لا توجد بنود — أضفها من شجرة الحسابات —";
+    itemSel.appendChild(ph);
+    items.forEach((a) => {
+      const opt = document.createElement("option");
+      opt.value = String(a.id);
+      opt.textContent = (a.code ? a.code + " - " : "") + a.nameAr;
+      itemSel.appendChild(opt);
+    });
+    itemSel.value = "";
     $("#simpleAmount").value = "";
     $("#simpleNotes").value = "";
     $("#simpleDate").value = todayISO();
-    ensureDatalist("simpleItemList", leafItemAccounts(type).map((a) => a.nameAr));
-    $("#simpleItem").setAttribute("list", "simpleItemList");
     fillTreasurySelect("#simpleTreasury");
     $("#simpleHint").textContent = income
       ? "✅ المبلغ هينزل فعليًا في الحساب اللي هتختاره، والبرنامج يسجّل السند والقيد والترحيل تلقائيًا."
@@ -20924,16 +21047,7 @@ id: nextVoucherId(),
     $("#simpleItem").focus();
   }
 
-  // حسم نص البند إلى حساب بنود صحيح من نوعه؛ بند جديد تمامًا ⇒ اقتراح إضافته تلقائيًا
-  function resolveItemAccount(text, type) {
-    const q = String(text || "").trim();
-    if (!q) return null;
-    const leaves = leafItemAccounts(type);
-    let hit = leaves.find((a) => normalizeAr(a.nameAr) === normalizeAr(q)) ||
-      leaves.find((a) => normalizeAr(a.nameAr).includes(normalizeAr(q))) ||
-      leaves.find((a) => normalizeAr(q).includes(normalizeAr(a.nameAr)));
-    return hit || null;
-  }
+  // 🛡 بناء 309: البند بقى اختيارًا إجباريًا من شجرة الحسابات — مفيش إدخال حر ولا إنشاء تلقائي.
 
   function saveSimpleEntry() {
     if (!simpleGate()) return;
@@ -20941,10 +21055,13 @@ id: nextVoucherId(),
     const type = income ? "revenue" : "expense";
     const date = $("#simpleDate").value || todayISO();
     const amount = Math.round((moneyVal("#simpleAmount") || 0) * 100) / 100;
-    const itemText = $("#simpleItem").value.trim();
+    const itemSel = $("#simpleItem");
+    const itemId = parseInt(itemSel.value, 10);
+    const itemAcc = leafItemAccounts(type).find((a) => Number(a.id) === itemId);
+    const itemText = itemAcc ? itemAcc.nameAr : "";
     const tid = parseInt($("#simpleTreasury").value, 10);
     const t = treasury.find((x) => Number(x.id) === tid);
-    if (!itemText) { toast("اكتب اسم البند أو اختاره من القائمة.", "warning"); return; }
+    if (!itemAcc) { toast("اختار البند من شجرة الحسابات — لا يمكن كتابة بند يدويًا.", "warning"); itemSel.focus(); return; }
     if (!(amount > 0)) { toast("اكتب مبلغًا صحيحًا أكبر من الصفر.", "warning"); return; }
     if (!t) { toast("اختار الحساب: خزينة نقدية أو بنك أو محفظة.", "warning"); return; }
 
@@ -20958,25 +21075,7 @@ id: nextVoucherId(),
       toast("البند «" + itemText + "» يمثل حساب خزينة/نقدية أو تحويل وليس " + (income ? "إيرادًا" : "مصروفًا") + ".\nلنقل أموال بين الخزائن يرجى استخدام زر «🔁 تحويل من حساب إلى حساب» حتى لا يُحتسب مصروفًا.", "warning");
       return;
     }
-
-    let itemAcc = resolveItemAccount(itemText, type);
-    if (!itemAcc) {
-      const root = itemRootAccount(type);
-      const lbl = income ? "إيراد" : "مصروف";
-      if (!root) { toast("لا يوجد حساب جذر لـ" + (income ? "الإيرادات" : "المصروفات") + " في دليل الحسابات — أضفه من شاشة الحسابات أولًا.", "error"); return; }
-      if (!confirm("البند «" + itemText + "» مش ضمن بنود الـ" + lbl + " الموجودة.\nإضافه كبند جديد تحت «" + root.nameAr + "»؟")) return;
-      itemAcc = {
-        id: nextAccountId(),
-        code: nextItemCode(root),
-        nameAr: itemText,
-        type: type,
-        parentId: root.id,
-        openingBalance: 0,
-        isActive: true
-      };
-      accounts.push(itemAcc);
-      saveAccounts();
-    }
+    // 🛡 بناء 309: البند لازم يكون حسابًا ورقيًا موجودًا في شجرة الحسابات — لا إنشاء تلقائي.
 
     const cashAcc = accForTreasuryAcc(t);
     if (!cashAcc) { toast("لا يوجد حساب خزينة مطابق في دليل الحسابات.", "error"); return; }
@@ -28338,9 +28437,25 @@ const pwEye = document.getElementById("btnShowPass");
     let src = null;
     try { src = localStorage.getItem(LS_SRC_ORG); } catch (e) { }
     const owned = localStateOrg();
+    // 🛡 بناء 309: شركة اتعملت دلوقتي ⇒ مسح إجباري شامل حتى لو الختم القديم كان
+    // بنفس المعرّف (شركة محذوفة اترجعت بنفس الـ uuid)، أو كان اسمها زي شركة قديمة.
+    // الطابور الدائم وسجل «اللي وصل» وكاش الوصفة وورق الجرد وأرصدة التسوية
+    // مفاتيحهم بره `LS_ALL_KEYS`، فـ `wipeLocalTables` لوحدها ما كانتش تكفي.
+    if (newOrgCleanPending(org)) {
+      pharmaEmit("resetRx");
+      wipeLocalTables({ dropOutbox: true });
+      try { localStorage.removeItem(LS_SYNCED + ":" + org); } catch (e) { }
+      try { localStorage.removeItem("mizan_pharma_data_v1:" + org); } catch (e) { }
+      try { localStorage.removeItem(LS_STOCK_SHEETS + ":" + org); } catch (e) { }
+      try { localStorage.removeItem(SETT_PENDING_PREFIX + org); } catch (e) { }
+      try { localStorage.removeItem(SETT_PENDING_PREFIX + "own_" + org); } catch (e) { }
+      try { localStorage.removeItem(LS_SRC_ORG); } catch (e) { }
+      stampStateOrg(org);
+      clearNewOrgClean(org);
+      toast("شركة جديدة — بدأت بحالة فاضية تمامًا ✅", "ok");
     // نمسح لو: الحالة مختومة بشركة تانية، أو بلا ختم أصلًا (بقايا حساب سابق/
     // لقطة قرص/جهاز جديد) — الختم بيتحط بعد كل دخول ناجح من السحابة.
-    if (owned !== org) {
+    } else if (owned !== org) {
       // 💊 كاش الصيدلية (localStorage + الذاكرة) مش داخل LS_ALL_KEYS — نفضّه هنا عشان
       // بيانات شركة ما تظهرش في شركة تانية حتى قبل ما السحابة تنزل.
       pharmaEmit("resetRx");
@@ -30757,6 +30872,7 @@ const pwEye = document.getElementById("btnShowPass");
       const max = parseInt(dlg.querySelector("#aoMax").value, 10) || 5;
       if (!name || !user || !pass) { toast("اكتب اسم الشركة ويوزر نيم وكلمة مرور المالك", "error"); return; }
       DATA.adminCreateOrg(name, user, pass, max).then((orgId) => {
+        markNewOrgClean(orgId);  // 🛡 بناء 309: أول دخول للشركة دي يبدأ بحالة فاضية تمامًا
         toast("تم إنشاء الشركة بيوزر نيم: " + user, "ok");
         dlg.remove();
         renderAdminOrgs();
