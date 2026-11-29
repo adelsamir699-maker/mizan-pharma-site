@@ -356,7 +356,7 @@
   const seedPurchases = [];
 
   const seedAccounts = [
-    { id: 1, code: "1", nameAr: "الأصول", type: "asset", parentId: 0, openingBalance: 0, isActive: true },
+    { id: 1, code: "1", nameAr: "الأصول", type: "group", parentId: 0, openingBalance: 0, isActive: true },
     { id: 2, code: "1.1", nameAr: "الأصول المتداولة", type: "asset", parentId: 1, openingBalance: 0, isActive: true },
     { id: 3, code: "1.1.1", nameAr: "الصناديق النقدية", type: "asset", parentId: 2, openingBalance: 0, isActive: true },
     { id: 4, code: "1.1.2", nameAr: "البنوك والحسابات البنكية", type: "asset", parentId: 2, openingBalance: 0, isActive: true },
@@ -370,20 +370,20 @@
     { id: 24, code: "1.2.1", nameAr: "شيكات العملاء", type: "asset", parentId: 26, openingBalance: 0, isActive: true },
     { id: 8, code: "1.3", nameAr: "الأصول الثابتة", type: "asset", parentId: 1, openingBalance: 0, isActive: true },
     { id: 9, code: "1.3.1", nameAr: "المباني والمعدات", type: "asset", parentId: 8, openingBalance: 0, isActive: true },
-    { id: 10, code: "2", nameAr: "الالتزامات", type: "liability", parentId: 0, openingBalance: 0, isActive: true },
+    { id: 10, code: "2", nameAr: "الالتزامات", type: "group", parentId: 0, openingBalance: 0, isActive: true },
     { id: 11, code: "2.1", nameAr: "الالتزامات المتداولة", type: "liability", parentId: 10, openingBalance: 0, isActive: true },
     { id: 12, code: "2.1.1", nameAr: "مستحقات الموردين", type: "liability", parentId: 11, openingBalance: 0, isActive: true },
     { id: 13, code: "2.1.2", nameAr: "ضريبة القيمة المضافة المحصلة", type: "liability", parentId: 11, openingBalance: 0, isActive: true },
     { id: 22, code: "2.1.3", nameAr: "ضريبة القيمة المضافة المدفوعة", type: "liability", parentId: 11, openingBalance: 0, isActive: true },
     // 🧾 بناء 214: شيكات الموردين الصادرة — التزام يقف هنا لحد الصرف (طلب المالك 21/10)
     { id: 25, code: "2.1.4", nameAr: "شيكات مستحقة للموردين", type: "liability", parentId: 11, openingBalance: 0, isActive: true },
-    { id: 14, code: "3", nameAr: "حقوق الملكية", type: "equity", parentId: 0, openingBalance: 0, isActive: true },
+    { id: 14, code: "3", nameAr: "حقوق الملكية", type: "group", parentId: 0, openingBalance: 0, isActive: true },
     { id: 15, code: "3.1", nameAr: "رأس المال", type: "equity", parentId: 14, openingBalance: 0, isActive: true },
     { id: 16, code: "3.2", nameAr: "الأرباح المحتجزة", type: "equity", parentId: 14, openingBalance: 0, isActive: true },
     { id: 23, code: "3.3", nameAr: "مسحوبات الشركاء", type: "equity", parentId: 14, openingBalance: 0, isActive: true },
-    { id: 17, code: "4", nameAr: "الإيرادات", type: "revenue", parentId: 0, openingBalance: 0, isActive: true },
+    { id: 17, code: "4", nameAr: "الإيرادات", type: "group", parentId: 0, openingBalance: 0, isActive: true },
     { id: 18, code: "4.1", nameAr: "إيرادات المبيعات", type: "revenue", parentId: 17, openingBalance: 0, isActive: true },
-    { id: 19, code: "5", nameAr: "المصروفات", type: "expense", parentId: 0, openingBalance: 0, isActive: true },
+    { id: 19, code: "5", nameAr: "المصروفات", type: "group", parentId: 0, openingBalance: 0, isActive: true },
     { id: 20, code: "5.1", nameAr: "مصروفات عمومية وإدارية", type: "expense", parentId: 19, openingBalance: 0, isActive: true },
     { id: 21, code: "5.2", nameAr: "إيجارات وما شابه", type: "expense", parentId: 19, openingBalance: 0, isActive: true }
   ];
@@ -1832,6 +1832,7 @@
     // 🧹 بناء 264: شفاء أي ترحيل مكرّر لنفس المستند في القيود المحمّلة من القرص
     try { jrnDedupeHeal(); } catch (e) { }
     try { auditAccountTreeWarnings(); } catch (e) { }
+    try { auditLedgerBalanceWarnings(); } catch (e) { }
   }
 
   // 🆕 بناء 232: بصمة الصف = الحقول اللي فعلاً بتترفع للسحابة (بدون حقول محلية).
@@ -20279,10 +20280,16 @@ id: nextVoucherId(),
   // 🛡 تحذير ظاهر بدل المرور الصامت: كود مكرر / افتتاحي سالب لأصل أو مصروف
   const accountWarned = {};
   function warnAccountOnce(key, msg) {
-    if (accountWarned[key]) return;
-    accountWarned[key] = 1;
+    let orgKey = "local";
+    try { orgKey = (typeof DATA !== "undefined" && DATA.orgId && DATA.orgId()) || "local"; } catch (e) { }
+    const full = String(orgKey) + "|" + key;
+    if (accountWarned[full]) return;
+    accountWarned[full] = 1;
     try { toast(msg, "warning"); } catch (e) { }
     try { console.warn("[MIZAN] " + msg); } catch (e) { }
+  }
+  function accountTypeName(t) {
+    return t === "group" ? "مجموعة" : t === "asset" ? "أصل" : t === "liability" ? "التزام" : t === "equity" ? "حقوق ملكية" : t === "revenue" ? "إيراد" : "مصروف";
   }
   function auditAccountTreeWarnings() {
     if (!Array.isArray(accounts)) return;
@@ -20294,7 +20301,31 @@ id: nextVoucherId(),
       if (code) seen[code] = 1;
       if ((a.type === "asset" || a.type === "expense") && Number(a.openingBalance) < 0)
         warnAccountOnce("neg:" + code, "تحذير: رصيد افتتاحي سالب في الحساب " + code + " «" + (a.nameAr || "") + "» — راجعه.");
+      if (/^\d+$/.test(code) && a.type !== "group")
+        warnAccountOnce("root:" + code, "تحذير: الحساب الرئيسي " + code + " «" + (a.nameAr || "") + "» نوعه «" + accountTypeName(a.type) + "» بدل «مجموعة» — راجعه.");
     });
+  }
+  /* 🛡 كل شركة: الرصيد المخزّن لازم يساوي صافي القيود (مدين − دائن).
+     تحذير ظاهر فقط — ما فيش أي تعديل صامت للبيانات. */
+  function auditLedgerBalanceWarnings() {
+    if (!Array.isArray(accounts) || !Array.isArray(journalEntries)) return;
+    const nets = {};
+    (journalEntries || []).forEach(function (j) {
+      ((j && j.lines) || []).forEach(function (l) {
+        const id = Number(l && l.accountId);
+        if (!id) return;
+        nets[id] = round2((nets[id] || 0) + (Number(l.debit) || 0) - (Number(l.credit) || 0));
+      });
+    });
+    const bad = [];
+    (accounts || []).forEach(function (a) {
+      if (!a || a.id == null) return;
+      const diff = round2((Number(a.openingBalance) || 0) - (nets[Number(a.id)] || 0));
+      if (Math.abs(diff) > 0.005) bad.push(String(a.code || a.id));
+    });
+    if (bad.length) {
+      warnAccountOnce("ledger:count", "تحذير: " + bad.length + " حساب رصيده مش مطابق لدفتر الأستاذ (مثال: " + bad.slice(0, 5).join("، ") + ") — راجع الدليل والقيود.");
+    }
   }
 
   function renderAccounts() {
@@ -20308,8 +20339,10 @@ id: nextVoucherId(),
       })
       .forEach((a) => {
         const parent = accounts.find((p) => p.id === a.parentId);
-        const typeName = a.type === "asset" ? "أصل" : a.type === "liability" ? "التزام" : a.type === "equity" ? "حقوق ملكية" : a.type === "revenue" ? "إيراد" : "مصروف";
+        const typeName = accountTypeName(a.type);
         const debit = a.type === "asset" || a.type === "expense";
+        const signText = a.type === "group" ? "" : (debit ? " (مدين)" : " (دائن)");
+        const signClass = a.type === "group" ? "" : (debit ? "balance-debit" : "balance-credit");
         const tr = document.createElement("tr");
         tr.innerHTML =
           '<td hidden></td>' +
@@ -20317,7 +20350,7 @@ id: nextVoucherId(),
           '<td>' + esc(a.nameAr) + '</td>' +
           '<td>' + typeName + '</td>' +
           '<td>' + esc(parent ? parent.nameAr : "—") + '</td>' +
-          '<td class="' + (debit ? "balance-debit" : "balance-credit") + '">' + fmt(a.openingBalance || 0) + (debit ? " (مدين)" : " (دائن)") + '</td>' +
+          '<td class="' + signClass + '">' + fmt(a.openingBalance || 0) + signText + '</td>' +
           '<td>' + (a.isActive ? "نشط 🟢" : "غير نشط 🔴") + '</td>';
         tr.dataset.aid = a.id;
         tr.addEventListener("dblclick", () => openAccountDialog(a));
@@ -20361,6 +20394,16 @@ id: nextVoucherId(),
       toast("كود الحساب " + code + " مستخدم بالفعل بواسطة «" + codeOwner.nameAr + "». غيّر الكود قبل الحفظ.", "warning");
       return;
     }
+    const editingAcc = editingAccountId ? accounts.find((x) => x && x.id === editingAccountId) : null;
+    if (editingAcc && editingAcc.type === "group" && type !== "group") {
+      toast("الحساب الرئيسي «" + editingAcc.nameAr + "» لازم يفضل نوعه «مجموعة» — ما اتغيرش صامتًا.", "warning");
+      return;
+    }
+    const parentId = parseInt($("#aParent").value, 10) || 0;
+    if (!parentId && type !== "group") {
+      toast("الحسابات الرئيسية لازم تكون نوع «مجموعة» — اختار النوع الصح أو اربط الحساب بأب.", "warning");
+      return;
+    }
     // 🛡 الاسم بيقول «مصروف/إيجار/تكلفة» والنوع أصل ⇒ موافقة صريحة أو تصحيح، مش حفظ غلط
     if (/مصروف|إيجار|ايجار|تكلفة/.test(name) && type !== "expense" && type !== "revenue") {
       const ok = (typeof window !== "undefined" && typeof window.confirm === "function")
@@ -20383,7 +20426,7 @@ id: nextVoucherId(),
       a.code = code;
       a.nameAr = name;
       a.type = type;
-      a.parentId = parseInt($("#aParent").value, 10) || 0;
+      a.parentId = parentId;
       a.openingBalance = opening;
       a.isActive = $("#aActive").value === "1";
       saveAccounts();
@@ -20394,7 +20437,7 @@ id: nextVoucherId(),
         code: code,
         nameAr: name,
         type: type,
-        parentId: parseInt($("#aParent").value, 10) || 0,
+        parentId: parentId,
         openingBalance: opening,
         isActive: $("#aActive").value === "1"
       });
@@ -22921,7 +22964,7 @@ id: nextVoucherId(),
     return a;
   }
   function chartTypeLabel(t) {
-    return t === "asset" ? "أصول" : t === "liability" ? "التزامات" : t === "equity" ? "حقوق ملكية" : t === "revenue" ? "إيرادات" : "مصروفات";
+    return t === "group" ? "مجموعة (حساب رئيسي)" : t === "asset" ? "أصول" : t === "liability" ? "التزامات" : t === "equity" ? "حقوق ملكية" : t === "revenue" ? "إيرادات" : "مصروفات";
   }
   // سطور الشجرة: عمق كل حساب + الرصيد المجمّع (الحساب + كل فروعه) بإشارته الطبيعية
   function chartTreeRows() {
@@ -29017,6 +29060,36 @@ const pwEye = document.getElementById("btnShowPass");
     const extras = localArr.filter(function (r) { return r && r.id != null && !seen[String(r.id)]; });
     return { merged: cloudArr.concat(extras), extras: extras.length };
   }
+  /* 🛡 الحسابات لوحدها: السحابة هي المصدر. أي صف محلي مش موجود على السحابة
+     كان بيرجع يُرفع تاني (حتى بعد حذفه) ⇒ التكرارات رجعت. دلوقتي الصفوف
+     المحلية المفقودة بس اللي في طابور الإرسال (i) هي اللي بتترجع، والباقي
+     يتشال من الكاش مع تحذير ظاهر — ما فيش إعادة نشر صامتة. */
+  function mergeAccountsCloudLocal(cloudArr, localArr) {
+    cloudArr = Array.isArray(cloudArr) ? cloudArr : [];
+    localArr = Array.isArray(localArr) ? localArr : [];
+    if (!cloudArr.length) return { merged: localArr.slice(), extras: 0, dropped: 0 };
+    const seen = {};
+    cloudArr.forEach(function (r) { if (r && r.id != null) seen[String(r.id)] = 1; });
+    let pending = [], removed = [];
+    try {
+      const o = outboxAll();
+      const q = o && o.accounts;
+      pending = (q && Array.isArray(q.i)) ? q.i.map(Number) : [];
+      removed = (q && Array.isArray(q.r)) ? q.r.map(Number) : [];
+    } catch (e) { }
+    const extras = [], dropped = [];
+    localArr.forEach(function (r) {
+      if (!r || r.id == null || seen[String(r.id)]) return;
+      const id = Number(r.id);
+      if (pending.indexOf(id) >= 0 && removed.indexOf(id) < 0) extras.push(r);
+      else dropped.push(r);
+    });
+    if (dropped.length) {
+      warnAccountOnce("stale:" + dropped.map(function (r) { return r.id; }).join(",").slice(0, 80),
+        "تحذير: " + dropped.length + " حساب محلي مش موجود على السحابة اتشال من الكاش عشان ما يرجعش بعد حذفه — راجع الدليل لو متوقع.");
+    }
+    return { merged: cloudArr.concat(extras), extras: extras.length, dropped: dropped.length };
+  }
 
   /* 🧱 بناء 257 (بند #14): حالة الوردية ما ترجعش لورا بعد الدمج.
      السحابة ممكن ترجّع نسخة قديمة «مفتوحة» لوردية قافلها/سلّمها الجهاز ده (رفعة متأخرة
@@ -29084,7 +29157,9 @@ const pwEye = document.getElementById("btnShowPass");
     step("products", S.products, products, function (v) { products = v; });
     step("suppliers", S.suppliers, suppliers, function (v) { suppliers = v; });
     step("treasury", S.treasury, treasury, function (v) { treasury = v; });
-    step("accounts", S.accounts, accounts, function (v) { accounts = v; });
+    const am = mergeAccountsCloudLocal(S.accounts, accounts);
+    accounts = am.merged;
+    if (am.extras > 0) changed.push("accounts");
     step("sales", S.sales, sales, function (v) { sales = v; });
     step("purchases", S.purchases, purchases, function (v) { purchases = v; });
     step("sale_returns", S.sale_returns, saleReturns, function (v) { saleReturns = v; });
@@ -29125,7 +29200,6 @@ const pwEye = document.getElementById("btnShowPass");
     if (changed.indexOf("products") >= 0) productsMarkAllDirty();
     accountsSyncInit();
     if (changed.indexOf("accounts") >= 0) accountsMarkAllDirty();
-    try { auditAccountTreeWarnings(); } catch (e) { }
     salesSyncInit();
     if (changed.indexOf("sales") >= 0) salesMarkAllDirty();
     journalSyncInit();
@@ -29142,6 +29216,8 @@ const pwEye = document.getElementById("btnShowPass");
         if (journalPusher.state.dirty.size || journalPusher.state.removed.size) journalQueuePush(100);
       }
     } catch (e) { }
+    try { auditAccountTreeWarnings(); } catch (e) { }
+    try { auditLedgerBalanceWarnings(); } catch (e) { }
     rowPushersMarkChanged(changed);
     // 🧱 بناء 241: الدمج خلّص ⇒ ساعته تقدر تقارن «اللي على الجهاز» بـ«اللي فعليًا على السحابة»
     //    (قبل الدمج المقارنة غلط لأن الصفوف لسه نازلة). force=true لأن ده أنضف وقت للمقارنة.
