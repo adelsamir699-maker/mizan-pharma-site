@@ -2142,6 +2142,27 @@
       /* 🧱 بناء 243: الفشل الجزئي (نفس قرار الأصناف): رجّع اللي فشل بس. */
       const failed = ok ? null : pushFailedIds("accounts");
       const failedSet = Array.isArray(failed) ? new Set(failed.map(Number)) : null;
+      /* 🧱 بناء 22: رفض السحابة (409) بسبب كود مكرر ⇒ الصف قديم، ما يترجعش للطابور.
+         يتشال من الكاش مع لافتة ظاهرة، وباقي الصفوف السليمة تترفع عادي. */
+      if (failedSet && failedSet.size && accountsCloudCodes && Object.keys(accountsCloudCodes).length) {
+        Array.from(failedSet).forEach(function (id) {
+          const n = Number(id);
+          const a = (accounts || []).find(function (x) { return x && Number(x.id) === n; });
+          if (!a) return;
+          const code = String(a.code || "").trim();
+          const owner = code && accountsCloudCodes[code];
+          if (!owner || owner === String(n)) return;
+          failedSet.delete(n);
+          sentSigs.delete(n);
+          const k = ids.indexOf(n); if (k >= 0) ids.splice(k, 1);
+          accountsRemoved.delete(n);
+          const idx = (accounts || []).findIndex(function (x) { return x && Number(x.id) === n; });
+          if (idx >= 0) accounts.splice(idx, 1);
+          if (accountsSnap) accountsSnap.delete(n);
+          warnAccountOnce("dupreject:" + code + ":" + n,
+            "تحذير: الحساب " + code + " اترفض من السحابة لأن الكود موجود بالفعل — اتشال من الطابور، وما اتعملش تكرار.");
+        });
+      }
       const effectiveOk = !!ok || !!(failedSet && !failedSet.size);
       if (gen === accountsPushGen && effectiveOk) {
         sentSigs.forEach((sig, id) => accountsSnap.set(id, sig));
@@ -29060,16 +29081,25 @@ const pwEye = document.getElementById("btnShowPass");
     const extras = localArr.filter(function (r) { return r && r.id != null && !seen[String(r.id)]; });
     return { merged: cloudArr.concat(extras), extras: extras.length };
   }
+  let accountsCloudCodes = {};   // 🧱 بناء 22: خريطة الكود -> صاحبها على السحابة، لمنع رفع نسخ قديمة مكررة
   /* 🛡 الحسابات لوحدها: السحابة هي المصدر. أي صف محلي مش موجود على السحابة
      كان بيرجع يُرفع تاني (حتى بعد حذفه) ⇒ التكرارات رجعت. دلوقتي الصفوف
      المحلية المفقودة بس اللي في طابور الإرسال (i) هي اللي بتترجع، والباقي
-     يتشال من الكاش مع تحذير ظاهر — ما فيش إعادة نشر صامتة. */
+     يتشال من الكاش مع تحذير ظاهر — ما فيش إعادة نشر صامتة.
+     🧱 بناء 22: لو الكود نفسه مستخدم لحساب تاني على السحابة، الصف القديم
+     يتشال من الطابور والكاش كمان (بدل ما يتكرر الرفع ويرجع 409 للأبد). */
   function mergeAccountsCloudLocal(cloudArr, localArr) {
     cloudArr = Array.isArray(cloudArr) ? cloudArr : [];
     localArr = Array.isArray(localArr) ? localArr : [];
     if (!cloudArr.length) return { merged: localArr.slice(), extras: 0, dropped: 0 };
-    const seen = {};
-    cloudArr.forEach(function (r) { if (r && r.id != null) seen[String(r.id)] = 1; });
+    const seen = {}, codes = {};
+    cloudArr.forEach(function (r) {
+      if (!r || r.id == null) return;
+      seen[String(r.id)] = 1;
+      const c = String(r.code || "").trim();
+      if (c) codes[c] = String(r.id);
+    });
+    accountsCloudCodes = codes;
     let pending = [], removed = [];
     try {
       const o = outboxAll();
@@ -29077,15 +29107,45 @@ const pwEye = document.getElementById("btnShowPass");
       pending = (q && Array.isArray(q.i)) ? q.i.map(Number) : [];
       removed = (q && Array.isArray(q.r)) ? q.r.map(Number) : [];
     } catch (e) { }
-    const extras = [], dropped = [];
+    const pendingSet = new Set(pending), removedSet = new Set(removed);
+    const purge = [], extras = [], dropped = [], droppedIds = [];
+    const localById = {};
+    localArr.forEach(function (r) { if (r && r.id != null) localById[String(r.id)] = r; });
+    /* تعديل محلي حوّل كود حساب موجود لكود مستخدم ⇒ السحابة هي المصدر، ما يترفعش */
+    cloudArr.forEach(function (r) {
+      if (!r || r.id == null) return;
+      const loc = localById[String(r.id)];
+      if (!loc || !pendingSet.has(Number(r.id))) return;
+      const lc = String(loc.code || "").trim();
+      const owner = lc && codes[lc];
+      if (owner && owner !== String(r.id)) {
+        purge.push(Number(r.id));
+        warnAccountOnce("dupedit:" + lc + ":" + r.id,
+          "تحذير: تعديل الحساب " + lc + " اتلغى لأن الكود مستخدم لحساب تاني على السحابة — السحابة هي المصدر.");
+      }
+    });
     localArr.forEach(function (r) {
       if (!r || r.id == null || seen[String(r.id)]) return;
       const id = Number(r.id);
-      if (pending.indexOf(id) >= 0 && removed.indexOf(id) < 0) extras.push(r);
-      else dropped.push(r);
+      const code = String(r.code || "").trim();
+      const duplicate = !!(code && codes[code] && codes[code] !== String(id));
+      if (pendingSet.has(id) && !removedSet.has(id) && !duplicate) extras.push(r);
+      else {
+        dropped.push(r);
+        droppedIds.push(id);
+        if (duplicate && pendingSet.has(id)) {
+          warnAccountOnce("dupstale:" + code + ":" + id,
+            "تحذير: حساب قديم بالكود " + code + " اتشال من طابور الرفع عشان الكود موجود على السحابة — ما اتنشأش تكرار.");
+        }
+      }
     });
+    if (purge.length || droppedIds.length) {
+      const nextPending = new Set(pendingSet), nextRemoved = new Set(removedSet);
+      purge.concat(droppedIds).forEach(function (id) { nextPending.delete(id); nextRemoved.delete(id); });
+      try { outboxSave("accounts", nextPending, nextRemoved); } catch (e) { }
+    }
     if (dropped.length) {
-      warnAccountOnce("stale:" + dropped.map(function (r) { return r.id; }).join(",").slice(0, 80),
+      warnAccountOnce("stale:" + droppedIds.join(",").slice(0, 80),
         "تحذير: " + dropped.length + " حساب محلي مش موجود على السحابة اتشال من الكاش عشان ما يرجعش بعد حذفه — راجع الدليل لو متوقع.");
     }
     return { merged: cloudArr.concat(extras), extras: extras.length, dropped: dropped.length };
