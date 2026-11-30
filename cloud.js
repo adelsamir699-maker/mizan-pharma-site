@@ -1054,6 +1054,11 @@
   var W = window.MIZAN_STATE || {};
   // ربط الحالة (نضع الحيوانات في window حتى تتمكن app من ملء المرجع)
   window.MIZAN_STATE = W;
+  /* 🛡 دفعة 317/dup: قناة هادئة لتسجيل أي قيد اتخطى بسبب ref_id مكرر.
+     الافتراضي console فقط، وapp.js بيستبدله بـ quietGuardWarn ⇒ console + audit_logs. */
+  W.journalRefAudit = W.journalRefAudit || function (key, msg) {
+    try { console.warn('[MIZAN][guard] ' + msg); } catch (e) { }
+  };
 
   // ============ رفع جدول للسحابة ============
   // القواعد الجديدة (بناء ١٠٨):
@@ -1124,6 +1129,24 @@
     return out;
   }
 
+  /* 🛡 دفعة 317/dup: تعرّف على رفض الفهرس الجزئي uq_journal_org_ref_partial
+     (مفتاح مستند مكرر على نفس الشركة) — مش خطأ شبكة/صلاحية. */
+  function dupRefError(e) {
+    var msg = String((e && e.message) || e || "");
+    return (String((e && e.code) || "") === "23505" || /duplicate key/i.test(msg)) &&
+      /uq_journal_org_ref_partial|MIZAN_DUP_REF/i.test(msg);
+  }
+  function existingJournalRef(client, row) {
+    if (!row || !row.ref_id) return Promise.resolve(null);
+    return orgScoped(client.from("journal_entries"))
+      .select("id, local_id, ref_id")
+      .eq("ref_id", row.ref_id)
+      .order("local_id", { ascending: true })
+      .limit(1)
+      .then(function (r) { return (r && r.data && r.data[0]) || null; })
+      .catch(function () { return null; });
+  }
+
   function upsertRowsSmart(client, table, rows) {
     return client.from(table).upsert(rows, { onConflict: "id" }).select("id, local_id").then(function (u) {
       if (u && u.error) {
@@ -1191,6 +1214,24 @@
       return saved;
     }, function (e) {
       if (isWideError(e)) throw e;
+      /* 🛡 دفعة 317/dup: مفتاح مستند مكرر على السحابة ⇒ القيد «اتخطى» بس ما يفضلش
+         معلّق للأبد. بنربط الـ local_id بالصف الموجود (الأقدم) ونسجّل التخطي
+         في audit_logs + console عشان يتشاف بعدين. */
+      if (dupRefError(e) && rows.length === 1) {
+        var dupRow = rows[0];
+        return existingJournalRef(client, dupRow).then(function (old) {
+          if (!old) {
+            pushFailedMark(reportName, mapLid && dupRow ? mapLid(dupRow.local_id) : (dupRow ? dupRow.local_id : 0));
+            return [];
+          }
+          try {
+            W.journalRefAudit("jrndup:skip:" + String(dupRow.ref_id),
+              "اتخطى رفع قيد مكرر: ref_id «" + dupRow.ref_id + "»، local_id " + dupRow.local_id +
+              " — موجود فعلًا بـ local_id " + old.local_id + " (احتفظنا بالأقدم).");
+          } catch (ae) { }
+          return [{ id: old.id, local_id: dupRow.local_id }];
+        });
+      }
       if (rows.length <= 1) {
         var one = rows[0];
         pushFailedMark(reportName, mapLid && one ? mapLid(one.local_id) : (one ? one.local_id : 0));
@@ -2293,6 +2334,8 @@
     nextInvoiceNo: nextInvoiceNo,
     state: W,
     META: META,
+    // 🛡 دفعة 317/dup: app.js يوصّل تسجيل التخطي لقناة الحمايات الهادئة.
+    setJournalRefAudit: function (fn) { if (typeof fn === "function") W.journalRefAudit = fn; },
     needsSeed: function () {
       return Object.keys(W.pendingLocalIds || {}).length > 0;
     }

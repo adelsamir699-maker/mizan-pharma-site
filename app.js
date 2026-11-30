@@ -3054,41 +3054,11 @@
     try { return !!(typeof DATA !== "undefined" && DATA.orgId && DATA.orgId()); } catch (e) { return false; }
   }
   function updateUpPendingBanner() {
+    /* 🛡 دفعة 317: الشريط مخفي بالكامل؛ الطابور والـ retry/startUpPendingWatch شغّالين زي ما هم. */
     const el = ensureUpPendingBar();
-    if (!el) return;
-    let n = 0;
-    try { n = uploadsPendingCount(); } catch (e) { }
-    if (!n || !inCompanySession()) { el.hidden = true; return; }
-    const online = isUpOnline();
-    el.hidden = false;
-    // 🧱 بناء 242 (طلب المالك الحرفي: «مش عايز اشوف الجملة المستفزة دى»): الصيغة القديمة
-    // («لسه ما وصلش للسحابة — متقفلش البرنامج») كانت بتخوّفه وبتامره، والحفظ على الجهاز
-    // بقى دايمًا سابق الرفعة و الطابور دايمًا على القرص (بناء 241) ⇒ قفل البرنامج مش خطر.
-    // الشريط ما اتشالوش ومافيش إخفاء: صمت التعديلات المعلقة = نفس جريمة بناء 240.
-    // 📤 بناء 291: زرار «🧾 طابور الفواتير» جوّه الشريط نفسه — يفتح شاشة الطابور (قراءة).
-    el.textContent = "";
-    let msgEl = null;
-    try {
-      msgEl = document.createElement("span");
-      msgEl.textContent = online
-        ? "🔄 " + n + " تعديل بيتحدّث على السحابة دلوقتي — شغلك على جهازك محفوظ."
-        : "💾 " + n + " تعديل محفوظ على جهازك — ينزل السحابة لوحده أول ما الشبكة ترجع.";
-      el.appendChild(msgEl);
-      const btn = document.createElement("button");
-      btn.className = "btn small";
-      btn.type = "button";
-      btn.id = "btnUpQueue";
-      btn.style.marginInlineStart = "8px";
-      btn.textContent = "🧾 طابور الفواتير";
-      btn.addEventListener("click", function () { try { openInvQueue(); } catch (e) { } });
-      el.appendChild(btn);
-    } catch (e) {
-      try { el.textContent = online ? "🔄 تعديلات بتتحدّث — محفوظة على جهازك." : "💾 تعديلات محفوظة على جهازك — ترفع أول ما الشبكة ترجع."; } catch (e2) { }
-    }
+    if (el) el.hidden = true;
   }
-  // 🧱 إعادة المحاولة الدورية: الطابور كان بيرجع الصفوف لـ dirty بصمت ومافيش حد بينادي queue() تاني
-  //    غير «زرّ online» بتاع المتصفح. من هنا المراقب نفسه هو اللي بيدق — فما يبقى معلّق لأبد.
-  //    A.adopting/A.cleaning مستثنيين: نداء في نص دمج السحابة = يرفع صف محلي فوق صف حيّ.
+
   function upPendingRetry() {
     if (A.adopting || A.cleaning) return;
     if (!inCompanySession() || !isUpOnline()) return;
@@ -3352,7 +3322,18 @@
     return sync;
   }
 
-  function saveSettings() {
+  function isMainWarehouseRow(w) { return !!w && (String(w.code || "").trim() === "MAIN" || normalizeAr(w.name || w.nameAr || "").includes(normalizeAr("المخزن الرئيسي"))); }
+  function warehouseGuardNotice(act) {
+    try {
+      const note = activeSettingsNote ? activeSettingsNote() : null;
+      if (note) {
+        note.hidden = false;
+        note.textContent = act === "delete" ? "المخزن الرئيسي ما يت مسحش — تقدر تغيّر اسمه بس." : "اسم المخزن الرئيسي اتحدّث وكل المراجع القديمة جوه الشركة اتعدّلت.";
+        note.className = "hint warn";
+      }
+    } catch (e) { }
+  }
+function saveSettings() {
     localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
   }
 
@@ -4796,6 +4777,26 @@
   // ومفيش أي شاشة أو تبويب يقفل عليه بسبب قفل الشركة أو انتهاء الاشتراك أو قائمة المزايا.
   // دي بوابة الواجهة فقط: عزل البيانات على السحابة (RLS/current_org) ما اتغيرش.
   function ownerHasAllAccess() { return isSuperAcct(); }
+  /* 🛡 دفعة 317: «لوحة الإدارة» لحساب عادل سمير وحده — حتى لو كان غيره يحمل admin/superadmin.
+     المصادر كلها سحابية (access/profile/me)؛ مفيش localStorage ولا window.__isOwner. */
+  function isBossAdel() {
+    var DE = window.DATA || {};
+    var want = arnNorm("عادل سمير");
+    var src = [];
+    try { src.push(DE.accessInfo ? DE.accessInfo() : null); } catch (e) { }
+    try { src.push(DE.getProfile ? DE.getProfile() : null); } catch (e) { }
+    try { src.push(DE.me ? DE.me() : null); } catch (e) { }
+    try { src.push(currentAcct()); } catch (e) { }
+    for (var i = 0; i < src.length; i++) {
+      var r = src[i];
+      if (!r) continue;
+      var names = [r.full_name, r.fullName, r.name, r.username];
+      for (var j = 0; j < names.length; j++) {
+        if (arnNorm(names[j]) === want) return true;
+      }
+    }
+    return false;
+  }
 
   /* 🔑 بناء 133 — «الإعدادات (المالك)» مش صلاحية تتداول: لمالك البرنامج ولحسابات شركة ميزان.
      أمر المالك الحرفي (04/10): «اعدادات المالك موجوده ليه فى اختيارات مزايا الشركات
@@ -5050,7 +5051,7 @@
     // 🛡 بناء 121 (طلب المالك: لوحة الإدارة «متظهرش عند حد تاني ابدا»):
     // لوحة الإدارة = لحساب المالك (سوبر أدمن) **حصريًا** — لا قائمة مزايا الشركة
     // ولا دور «مالك شركة» ولا تفعيل صريح يقدر يفتحها لغيره. (المالك وصلها فوق بـ ownerHasAllAccess)
-    if (name === "admin") return isSuperAcct();
+    if (name === "admin") return isBossAdel();
     // 🆕 بناء 266: صاحب المؤسسة بيفتح كل شاشات شركته؛ العضو **ما بيفتحش** أي شاشة
     // إلا بمنح صريح (`true`) من صاحب المؤسسة في «المستخدمون والصلاحيات».
     if (isCompanyOwnerAcct()) return true;
@@ -5161,6 +5162,7 @@
   }
   function enforceOwnerSettings() {
     const isOwner = ownerHasAllAccess() || !!window.__isOwner;
+    const isAdminPanelOwner = isBossAdel();
     // 🔑 بناء 133: «الضبط» بقى له تعريف نفسه: المالك + حسابات شركة «ميزان» (أمره الحرفي).
     // بس **لوحة الإدارة** و**النسخ الاحتياطي** (تبويب + لوحة + الزرارين) فضلا للمالك وحده —
     // قراراته السابقة (build 94 «النسخ الاحتياطي لadel فقط» و121 «لوحة الإدارة متظهرش عند حد تاني») سارية.
@@ -5184,13 +5186,13 @@
       rememberOwnerNode(bkPaneEl, vSet, "bkPane", "attach");
     }
     const btnAd = document.getElementById("btnAdmin");
-    if (isOwner) rememberOwnerNode(btnAd, btnAd && btnAd.parentNode, "btnAdmin", "show");
+    if (isAdminPanelOwner) rememberOwnerNode(btnAd, btnAd && btnAd.parentNode, "btnAdmin", "show");
     // 🛡 بناء 121 (طلب المالك: «تحصين لوحة الإدارة ضروري حالا… متختفيش ابدا من عندي»):
     // شاشة اللوحة نفسها + أزرارها + محتواها — بنفس مبدأ «مرجع العقدة الحيّ» بتاع 120.
     // اللوحة attach (بتتخفي مشروّع لما شاشة تانية تتفتح)، والأزرار/المحتوى show.
     const vAd = document.getElementById("viewAdmin");
-    if (isOwner) rememberOwnerNode(vAd, vAd && vAd.parentNode, "viewAdmin", "attach");
-    if (isOwner) ADMIN_PANEL_NODES.forEach((id) => {
+    if (isAdminPanelOwner) rememberOwnerNode(vAd, vAd && vAd.parentNode, "viewAdmin", "attach");
+    if (isAdminPanelOwner) ADMIN_PANEL_NODES.forEach((id) => {
       const b = document.getElementById(id);
       rememberOwnerNode(b, b && b.parentNode, id, "show");
     });
@@ -5541,7 +5543,7 @@
     // 🧱 بناء 132: الشريط العلوي يقفل أي قائمة مفتوحة ويميّز القسم اللي فيه الشاشة الحالية
     closeSections();
     paintSectionActive();
-    if (name === "dashboard") renderDashboard();
+    if (name === "dashboard") renderDashboard(true);
     if (name === "customers") renderTable();
     if (name === "products") renderProducts();
     if (name === "sales") {
@@ -5708,7 +5710,11 @@
     return false;
   }
 
-  function renderDashboard() {
+  let dashboardLazyDirty = false;
+  function renderDashboard(force) {
+    const dashView = document.getElementById("viewDashboard");
+    if (!force && dashView && dashView.hidden) { dashboardLazyDirty = true; return; }
+    dashboardLazyDirty = false;
     const today = todayISO();
     const isToday = (d) => (d || "").slice(0, 10) === today;
     const monthKey = today.slice(0, 7);
@@ -11406,7 +11412,17 @@
     const lines = posExtraArr(kind);
     const sumAll = round2(lines.reduce((m, p) => m + posExtraAmount(p), 0));
     const remain = round2(Math.max(grand - sumAll, 0));
-    lines.push({ method: posExtraPayMethods(kind)[0], amount: remain > 0 ? remain : "", treasuryId: null, bankName: "", checkNo: "", dueDate: todayISO() });
+    const methods = posExtraPayMethods(kind);
+    const pid = kind === "sale"
+      ? (typeof posCustId === "function" ? posCustId() : NaN)
+      : (typeof posSupId === "function" ? posSupId() : NaN);
+    const party = Number.isFinite(Number(pid)) && Number(pid) > 0
+      ? (kind === "sale" ? customers : suppliers).find((p) => Number(p && p.id) === Number(pid) && !p.protected)
+      : null;
+    const hasParty = !!party;
+    const due = methods.find((m) => posPayMode(m).isCredit);
+    const first = (hasParty && due) || methods[0];
+    lines.push({ method: first, amount: remain > 0 ? remain : "", treasuryId: null, bankName: "", checkNo: "", dueDate: todayISO() });
     posRenderExtraPays(kind);
     if (kind === "sale") posRecalc(); else ppRecalc();
     posPayOverMsg(kind);
@@ -13406,6 +13422,36 @@
     return { merged: out, changed: changed };
   }
 
+  /* 🛡 دفعة 317/dup: لقطة جهاز تاني ممكن توصل متأخرة بمفتاح مكرر (نفس ref_id
+     و local_id مختلف). بنحتفظ بالأقدم (أقل local_id)، وكل قيد اتخطى بيتروّح
+     لـ console + audit_logs عبر quietGuardWarn — يتشاف بعدين، مش إصلاح صامت. */
+  function dedupeJournalRefs(rows) {
+    if (!Array.isArray(rows)) return rows;
+    const best = new Map();
+    const out = [];
+    (rows || []).forEach(function (r) {
+      if (!r) return;
+      const ref = String(r.refId || "").trim();
+      if (!ref || ref.indexOf("BAL:") === 0) { out.push(r); return; }
+      const cur = best.get(ref);
+      const n = Number(r.local_id != null ? r.local_id : r.localId);
+      if (!cur) { best.set(ref, r); out.push(r); return; }
+      const cn = Number(cur.local_id != null ? cur.local_id : cur.localId);
+      const keep = (n > 0 && (cn <= 0 || n < cn)) ? r : cur;
+      const drop = (keep === r) ? cur : r;
+      if (keep === r) {
+        const ix = out.indexOf(cur);
+        if (ix >= 0) out[ix] = r;
+        best.set(ref, r);
+      }
+      quietGuardWarn("jrndup:dedup:" + ref,
+        "اتخطى قيد مكرر من لقطة سحابة قديمة: ref_id «" + ref + "»، local_id " +
+        (Number(drop.local_id != null ? drop.local_id : drop.localId) || 0) +
+        " — احتفظنا بالأقدم local_id " + (Number(keep.local_id != null ? keep.local_id : keep.localId) || 0) + ".");
+    });
+    return out;
+  }
+
   // الرصيد الافتتاحي مش بيترفع للسحابة عمدًا (build 119) ⇒ رجوعه صفر مش معناه إنه اتغير.
   function keepTreasuryOpening(c, loc) {
     const row = Object.assign({}, c);
@@ -13631,7 +13677,10 @@
         /* 🧱 بناء 260: أي صف قيد في النتيجة — حتى اللي عليه تعديل معلّق والمحلي بتاعه
            طالع من بناء قديم بيلحق السطور تحت `items` — لازم سطورُه تتلمّ ومجاميعه تتحسب،
            وإلا يفضل «مدين/دائن صفر» في «القيود اليومية» و«لا توجد حركات» في كشف الحساب. */
-        if (t.name === "journal_entries") { try { m.merged.forEach(healJournalRow); } catch (e) { } }
+        if (t.name === "journal_entries") {
+          try { m.merged.forEach(healJournalRow); } catch (e) { }
+          try { m.merged = dedupeJournalRefs(m.merged); } catch (e) { }
+        }
         t.set(m.merged);
         /* 🧱 بناء 256 (#3): كل صف رجع من السحابة = «وصل» (سواء اترفع من الجهاز ده أو من غيره). */
         syncedAdd(t.name, cloud.map(function (c) { return c && c.id; }).filter(function (x) { return x != null; }));
@@ -19921,6 +19970,28 @@ id: nextVoucherId(),
     if (!s) return "—";
     return s.replace("T", " ").slice(0, 16);
   }
+  function vanTripAgeDays(t) {
+    const ms = Date.parse(String((t && t.date) || ""));
+    if (!isFinite(ms)) return 0;
+    return Math.floor((Date.now() - ms) / 86400000);
+  }
+  function vanMonAgeWarning(openTrips) {
+    let el = document.getElementById("vanMonAgeWarn");
+    const sum = document.getElementById("vanMonSummary");
+    if (!el && sum && sum.parentNode) {
+      el = document.createElement("div");
+      el.id = "vanMonAgeWarn";
+      el.className = "sett-notice warn";
+      el.hidden = true;
+      sum.parentNode.insertBefore(el, sum);
+    }
+    if (!el) return;
+    const old = (openTrips || []).filter((t) => vanTripAgeDays(t) > 7);
+    if (!old.length) { el.hidden = true; return; }
+    el.hidden = false;
+    el.textContent = "⚠️ " + old.length + " رحلة مفتوحة من غير تصفية من أكتر من ٧ أيام — راجع العهدة: " +
+      old.slice(0, 5).map((t) => (t.carName || "—")).join("، ") + (old.length > 5 ? "…" : "");
+  }
   function renderVanMonitor() {
     const body = $("#vanMonBody");
     if (!body) return;
@@ -19937,6 +20008,7 @@ id: nextVoucherId(),
         '<div class="shift-kv"><span>نقدية مع المناديب</span><b>' + fmt(cash) + ' ج.م</b></div>' +
         '<div class="shift-kv"><span>إجمالي العهدة (بضاعة + نقد)</span><b>' + fmt(cust) + ' ج.م</b></div>';
     }
+    vanMonAgeWarning(open);
     // جدول الرحلات
     body.innerHTML = "";
     if (!open.length) {
@@ -20375,9 +20447,29 @@ id: nextVoucherId(),
     const full = String(orgKey) + "|" + key;
     if (accountWarned[full]) return;
     accountWarned[full] = 1;
+    // 🛡 دفعة 317: «حساب محلي مش موجود على السحابة» و«رصيده مش مطابق» هادئان —
+    // console + audit_logs فقط. تحذيرات الشجرة القديمة (مكرر/سالب/جذر) تفضل ظاهرة.
+    if (String(key).indexOf("stale:") === 0 || key === "ledger:count") {
+      quietGuardWarn(key, msg);
+      return;
+    }
     try { toast(msg, "warning"); } catch (e) { }
-    try { console.warn("[MIZAN] " + msg); } catch (e) { }
   }
+  /* 🛡 دفعة 317: حمايات خلفية هادئة — console + audit_logs فقط، من غير toast/tooltip. */
+  function quietGuardWarn(key, msg) {
+    try { console.warn('[MIZAN][guard] ' + msg); } catch (e) { }
+    try {
+      if (window.DATA && DATA.logActivity) DATA.logActivity('guard', key + ' | ' + msg);
+    } catch (e) { }
+  }
+  /* 🛡 دفعة 317/dup: طبقة المزامنة بتبلّغ عن أي قيد اتخطى بسبب مفتاح مكرر —
+     نفس قناة الحمايات الهادئة (console + audit_logs)، من غير toast/tooltip. */
+  try {
+    if (window.CLOUD && typeof window.CLOUD.setJournalRefAudit === "function") {
+      window.CLOUD.setJournalRefAudit(function (key, msg) { quietGuardWarn(key, msg); });
+    }
+  } catch (e) { }
+
   function accountTypeName(t) {
     return t === "group" ? "مجموعة" : t === "asset" ? "أصل" : t === "liability" ? "التزام" : t === "equity" ? "حقوق ملكية" : t === "revenue" ? "إيراد" : "مصروف";
   }
@@ -20588,6 +20680,12 @@ id: nextVoucherId(),
     const list = journalEntries.filter((j) => {
       if (!q) return true;
       return normalizeAr(j.number).includes(q) || normalizeAr(j.desc).includes(q) || normalizeAr(j.ref).includes(q);
+    });
+    // 🧾 دفعة 317: ترتيب حتمي بالرقم ثم المعرّف قبل العرض.
+    list.sort((a, b) => {
+      const na = String(a && a.number || ""), nb = String(b && b.number || "");
+      if (na !== nb) return na.localeCompare(nb, "ar", { numeric: true });
+      return String(a && a.id || "").localeCompare(String(b && b.id || ""));
     });
     list.forEach((j) => {
       const tr = document.createElement("tr");
@@ -22844,9 +22942,15 @@ id: nextVoucherId(),
     if (!Array.isArray(journalEntries)) return 0;
     ensureJrnStd();
     let posted = 0;
+    /* 🛡 دفعة 317/dup: منع التكرار عبر اللقطات القديمة/الأجهزة التانية —
+       كل مفاتيح الترحيل في Set واحد (بدل find لكل مستند)، وأي مفتاح اترحّل
+       فورًا يضيف نفسه عشان ما يتكررش جوه نفس التشغيلة. الحاجز السحابي
+       uq_journal_org_ref_partial بيرفض أي تكرار حتى لو لقطة جهاز تاني وصلت متأخرة. */
+    const healRefs = new Set();
+    (journalEntries || []).forEach((j) => { const r = String((j && j.refId) || "").trim(); if (r) healRefs.add(r); });
     const healInvoice = (kind, inv) => {
       const key = invoiceJrnKey(kind, inv);
-      if (!key || invoiceJrnOf(kind, inv)) return;
+      if (!key || healRefs.has(key)) return;
       const plan = invoiceJrnPlan(kind, inv, jrnHealTreasury(inv));
       if (!plan || plan.error) return;
       const who = kind === "sale" ? (inv.customerName || inv.customer || "-") : (inv.supplierName || inv.supplier || "-");
@@ -22856,6 +22960,7 @@ id: nextVoucherId(),
         inv.invoiceDate || inv.date, invoiceJrnRef(kind), key, plan);
       settleJrnLines(entry.lines, 1);
       journalEntries.push(entry);
+      healRefs.add(key);
       posted++;
     };
     const healParty = (kind, t, partyIdField, partyList) => {
@@ -22868,14 +22973,14 @@ id: nextVoucherId(),
       // 🆕 بناء 223: أي حركة شيك (سداد بشيك أو تحصيل بشيك أو صرف شيك) لا يجوز إنشاء قيد نقدي CT/ST لها
       if (String(t.paymentMethod || "") === "شيك" || d.includes("شيك") || d.startsWith("سداد شيك") || d.startsWith("تحصيل شيك") || d.startsWith("صرف شيك")) return;
       const key = partyJrnKey(kind, t.id);
-      if (!key || partyJrnOf(kind, t.id)) return;
+      if (!key || healRefs.has(key)) return;
       // 🆕 بناء 203 (بند #1 — قيد مكرر كل دخول): حركة «تحصيل بشيك» قيدها على 1.1.7/1.2.1 بمفتاح
       // CHCUST: (مش CT:) — و`partyJrnOf` ما بتشوفهوش، فالتصحيح الذاتي كان بيعمل قيد «تحصيل»
       // تاني لنفس الحركة (نقد + دين مرتين). نتخطّاها لو قيد شيكها موجود.
       const chkKey = (kind === "cust")
         ? (String(t.checkJrnKey || "") || checkJrnKeyOfTx(t.id))
         : (String(t.checkJrnKey || "") || checkJrnKeyOfSupplierTx(t.id));
-      if (chkKey && journalEntries.some((j) => j && String(j.refId || "") === chkKey)) return;
+      if (chkKey && healRefs.has(chkKey)) return;
       const plan = partyJrnPlan(kind, jrnHealTreasury(t), partyTxAmountOf(t));
       if (!plan || plan.error) return;
       const party = (partyList || []).find((x) => Number(x.id) === Number(t[partyIdField]));
@@ -22883,11 +22988,12 @@ id: nextVoucherId(),
         " — " + fmt(partyTxAmountOf(t)) + " ج.م", t.date, PARTY_JRN[kind].ref, key, plan);
       settleJrnLines(entry.lines, 1);
       journalEntries.push(entry);
+      healRefs.add(key);
       posted++;
     };
     const healReturn = (kind, rec, invArr, linkField) => {
       const key = returnJrnKey(kind, rec.id);
-      if (!key || returnJrnOf(kind, rec.id)) return;
+      if (!key || healRefs.has(key)) return;
       const inv = (invArr || []).find((x) => Number(x.id) === Number(rec[linkField])) || null;
       const tr = (retCashOf(rec) > 0.0001) ? jrnHealTreasury(rec) : null;
       const plan = returnJrnPlan(kind, rec, inv, tr);
@@ -22899,6 +23005,7 @@ id: nextVoucherId(),
         rec.date || rec.returnDate, RETURN_JRN[kind].ref, key, plan);
       settleJrnLines(entry.lines, 1);
       journalEntries.push(entry);
+      healRefs.add(key);
       posted++;
     };
     /* 🆕 بناء 280 — السندات والإيراد/المصروف المبسّط (VC:/SE:).
@@ -22912,6 +23019,8 @@ id: nextVoucherId(),
        ⚠ التحويلات مستثناة (`trMoveIsTransfer`): ساقاها ليهم قيد واحد بمفتاح TF: ووسم TFV: مشترك. */
     const healVoucherRow = (v) => {
       if (!v || !(Number(v.id) > 0)) return;
+      // 🛡 منع التكرار عبر لقطة قديمة: مفتاح السند/الإيراد-المصروف محسوم من رقمه.
+      if (healRefs.has("VC:" + Number(v.id)) || healRefs.has("SE:" + Number(v.id))) return;
       if (voucherJrnsOf(v.id).length) return;
       if (trMoveIsTransfer(v)) return;
       if (v.type !== "in" && v.type !== "out") return;
@@ -22942,6 +23051,7 @@ id: nextVoucherId(),
         v.date, ref, refId, plan);
       settleJrnLines(entry.lines, 1);
       journalEntries.push(entry);
+      healRefs.add(refId);
       posted++;
     };
     /* 🆕 بناء 280 — رحلات سيارات المناديب:
@@ -22959,17 +23069,18 @@ id: nextVoucherId(),
         if (!exp || !(Number(exp.id) > 0)) return;
         if (!(round2(exp.amount) > 0)) return;
         const key = "VEX:" + trip.id + ":" + exp.id;
-        if ((journalEntries || []).some((j) => j && String(j.refId || "") === key)) return;
+        if (healRefs.has(key)) return;
         let j = null;
         try { j = postVanExpenseJrn(trip, exp); } catch (e) { j = null; }
-        if (j) posted++;
+        if (j) { posted++; healRefs.add(key); }
       });
       if (String(trip.status || "") !== "settled") return;
       if (!vanTripHasLoadJrn(trip)) return;
-      if (vanJrnOf(vanReturnKey(trip))) return;
+      const vrKey = vanReturnKey(trip);
+      if (healRefs.has(vrKey)) return;
       if (!bigDataLoaded("sales")) return;   // المبيع لازم يكون نازل قبل حساب الباقي
       if (!(vanReturnedCost(trip) > 0)) return;
-      try { if (postVanReturnJournal(trip, trip.settleWarehouse || "")) posted++; } catch (e) { }
+      try { if (postVanReturnJournal(trip, trip.settleWarehouse || "")) { posted++; healRefs.add(vrKey); } } catch (e) { }
     };
     (sales || []).forEach((inv) => healInvoice("sale", inv));
     (purchases || []).forEach((inv) => healInvoice("purchase", inv));
@@ -25446,10 +25557,11 @@ id: nextVoucherId(),
         else v = esc(v || (f === "is_active" ? "🟢 نشط" : "-"));
         h += "<td>" + v + "</td>";
       });
+      const delBtn = isMainWarehouseRow(r) && key === "warehouses" ? "" :
+        "<button class=\"btn small red\" type=\"button\" onclick=\"window.__settDel('" + prefix + "','" + type + "'," + idx + ")\">🗑️</button>";
       h += "<td>" +
         "<button class=\"btn small blue\" type=\"button\" onclick=\"window.__settEdit('" + prefix + "','" + type + "'," + idx + ")\">✏️</button> " +
-        // بناء 13: كل الوحدات ليها زرار حذف — مفيش استثناء ولا قفل.
-        "<button class=\"btn small red\" type=\"button\" onclick=\"window.__settDel('" + prefix + "','" + type + "'," + idx + ")\">🗑️</button>" +
+        delBtn +
         "</td></tr>";
     });
     if (!rows.length) h += '<tr><td colspan="' + (heads.length + 1) + '">لا توجد بيانات بعد.</td></tr>';
@@ -25534,6 +25646,12 @@ id: nextVoucherId(),
         if (f === "balance" || f === "opening_balance" || f === "capital" || f === "withdrawals") rec[f] = parseMoney(v);
         else rec[f] = v;
       });
+      if (root.__type === "wh" && existing && isMainWarehouseRow(existing)) {
+        if (String(document.getElementById("setF_code").value || "").trim() !== "MAIN") {
+          toast("كود المخزن الرئيسي ثابت — تقدر تغيّر الاسم بس.", "warning"); return;
+        }
+        warehouseGuardNotice("rename");
+      }
       if (root.__idx >= 0) list[root.__idx] = rec; else list.push(rec);
       data[key] = list;
       root.hidden = true;
@@ -25552,6 +25670,7 @@ id: nextVoucherId(),
     const key = SETT_TYPES[type].key;
     const list = data[key] || [];
     const rec = list[idx];
+    if (type === "wh" && isMainWarehouseRow(rec)) { warehouseGuardNotice("delete"); return; }
     const nm = rec ? (rec.name || "هذا السجل") : "هذا السجل";
     // بناء 13: الحذف متاح لكل الوحدات — ما فيش سطر «محمي» يرفض هنا حتى لو نودي من غير واجهة.
     if (type === "wallet" || type === "bank") {
@@ -26090,7 +26209,7 @@ id: nextVoucherId(),
     settMarkFailed("c", "لا يوجد اتصال بالسحابة");
     csetData = {
       org: { name: settings.orgName || "", phone: settings.orgPhone || "", address: settings.orgAddress || "", tax_number: settings.orgVat || "", org_note: settings.orgNote || "", tax_enabled: !!settings.taxEnabled, tax_rate: Math.round((settings.taxRate || 0) * 100), tax_buy_enabled: !!settings.taxBuyEnabled, tax_rate_buy: Math.round((settings.taxRateBuy || 0) * 100), tax_title: "", paper_size: settings.paperSize || "A4", warranty_terms: settings.orgWarranty || "", invoice_fields: normalizeInvFields(settings.invFields) },
-      categories: [], units: seedUnitsForNewOrg([]), warehouses: [], owners: [], wallets: [], banks: [], cars: []
+      categories: [], units: seedUnitsForNewOrg([]), warehouses: [{ id: null, code: "MAIN", name: "المخزن الرئيسي", address: "", is_active: true }], owners: [], wallets: [], banks: [], cars: []
     };
     try {
       // الوحدات/القوائم المحفوظة على الجهاز تظهر حتى من غير شبكة (بدل شاشة فاضية)
@@ -28890,7 +29009,7 @@ const pwEye = document.getElementById("btnShowPass");
           // 🛡 بناء 121: لو صف `is_superadmin` وصل ناقص من مصدر واحد، ownerHasAllAccess()
           // بيلزم أي مصدر سحابي تاني (profile/me) — فلوحة الإدارة ما تقفلش على المالك.
           // العكس آمن: أي حساب غير المالك لسه isAdmin=false واللوحة مقفولة + بوابة showView/openAdmin.
-          const isAdmin = !!(acc && acc.is_superadmin) || ownerHasAllAccess();
+          const isAdmin = isBossAdel();
           window.__isOwner = isAdmin;
           // 🔑 بناء 133: شاشة «إعدادات المالك» = المالك + حسابات شركة ميزان (`ownerSettingsAllowed`)،
           // بينما لوحة الإدارة (`viewAdmin`) وحراسة النسخ الاحتياطي فضلا للمالك وحده (build 121/94).
@@ -30368,7 +30487,7 @@ const pwEye = document.getElementById("btnShowPass");
   function openAdmin() {
     // 🛡 بناء 121: بوابة أولى قبل أي رسم/نداء — اللوحة للمالك (سوبر أدمن) فقط.
     // (مش كفاية إن الزرار مخفي: أي مسار مستقبلي ينادي openAdmin ما يفتحش بيانات الشركات)
-    if (!(ownerHasAllAccess() || !!window.__isOwner)) {
+    if (!isBossAdel()) {
       toast("لوحة الإدارة لحساب المالك فقط", "error");
       showView(homeViewOf());
       return;
