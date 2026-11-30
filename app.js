@@ -25606,35 +25606,57 @@ id: nextVoucherId(),
   function settFillOrgFields(prefix) {
     const p = settPayload(prefix);
     const org = (p && p.org) || {};
-    const en = org.tax_enabled === true || org.tax_enabled === "true" || org.tax_enabled === 1 || org.tax_enabled === "1";
-    const enBuy = org.tax_buy_enabled === true || org.tax_buy_enabled === "true" || org.tax_buy_enabled === 1 || org.tax_buy_enabled === "1";
-    let rt = Number(org.tax_rate != null ? org.tax_rate : 0);
+    // 🛡 بناء 25 (بند #21): حمولة السحابة الناقصة/الفشل ما تفرّغش بيانات المنشأة.
+    // قبل كده `org = {}` كان بيصفّر الاسم/العنوان/التليفون في الشاشة حتى والقاعدة محفوظة.
+    const cloudOrgLoaded = !!(p && p.org && typeof p.org === "object");
+    const localOrg = {
+      name: (settings && settings.orgName) || "",
+      phone: (settings && settings.orgPhone) || "",
+      address: (settings && settings.orgAddress) || "",
+      tax_number: (settings && settings.orgVat) || "",
+      org_note: (settings && settings.orgNote) || "",
+      tax_enabled: settings && settings.taxEnabled,
+      tax_rate: settings && settings.taxRate,
+      tax_buy_enabled: settings && settings.taxBuyEnabled,
+      tax_rate_buy: settings && settings.taxRateBuy,
+      tax_title: "",
+      paper_size: (settings && settings.paperSize) || "A4",
+      warranty_terms: (settings && settings.orgWarranty) || "",
+      invoice_fields: settings && settings.invFields
+    };
+    const src = cloudOrgLoaded ? org : Object.assign({}, localOrg, org);
+    if (!cloudOrgLoaded) {
+      try { settNotice("⚠️ بيانات المنشأة مش محمّلة من السحابة دلوقتي — بنعرض آخر نسخة محفوظة على الجهاز. القوائم مقفولة للحفظ لحد ما تتحمّل.", "warn", prefix); } catch (e) {}
+    }
+    const en = src.tax_enabled === true || src.tax_enabled === "true" || src.tax_enabled === 1 || src.tax_enabled === "1";
+    const enBuy = src.tax_buy_enabled === true || src.tax_buy_enabled === "true" || src.tax_buy_enabled === 1 || src.tax_buy_enabled === "1";
+    let rt = Number(src.tax_rate != null ? src.tax_rate : 0);
     if (rt > 0 && rt <= 1) rt = Math.round(rt * 100);
     else if (rt === 0 && settings.taxRate != null && en) {
       let sr = Number(settings.taxRate);
       rt = sr > 1 ? sr : Math.round(sr * 100);
     }
-    let rtb = Number(org.tax_rate_buy != null ? org.tax_rate_buy : 0);
+    let rtb = Number(src.tax_rate_buy != null ? src.tax_rate_buy : 0);
     if (rtb > 0 && rtb <= 1) rtb = Math.round(rtb * 100);
     else if (rtb === 0 && settings.taxRateBuy != null && enBuy) {
       const sb = Number(settings.taxRateBuy);
       rtb = sb > 1 ? sb : Math.round(sb * 100);
     }
     const g = (name, val) => { const el = settFieldEl(prefix, name); if (el) el.value = val == null ? "" : String(val); };
-    g("setOrgName", org.name || "");
-    g("setOrgPhone", org.phone || "");
-    g("setOrgAddress", org.address || "");
-    g("setOrgVat", org.tax_number || "");
-    g("setOrgNote", org.org_note || "");
+    g("setOrgName", src.name || "");
+    g("setOrgPhone", src.phone || "");
+    g("setOrgAddress", src.address || "");
+    g("setOrgVat", src.tax_number || "");
+    g("setOrgNote", src.org_note || "");
     g("setTaxEnabled", en ? "1" : "0");
     g("setTaxRate", rt || "0");
     g("setTaxBuyEnabled", enBuy ? "1" : "0");
     g("setTaxRateBuy", rtb || "0");
-    g("setTaxTitle", org.tax_title || "");
-    g("setPaper", org.paper_size || "A4");
-    g("setWarranty", org.warranty_terms || "");
+    g("setTaxTitle", src.tax_title || "");
+    g("setPaper", src.paper_size || "A4");
+    g("setWarranty", src.warranty_terms || "");
     // صناديق «على الفاتورة» (ترحيل ٣٣)
-    const f = normalizeInvFields(org.invoice_fields);
+    const f = normalizeInvFields(src.invoice_fields);
     [["setInvName", "name"], ["setInvPhone", "phone"], ["setInvAddress", "address"], ["setInvVat", "tax_number"]]
       .forEach(([id, k]) => { const el = settFieldEl(prefix, id); if (el) el.checked = !!f[k]; });
     // 🆕 T3: اختيار «اطبع فاتورة المبيعات أوتوماتيك؟» (القيمة الخام جوه invoice_fields)
