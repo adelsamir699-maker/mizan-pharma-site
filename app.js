@@ -28973,7 +28973,11 @@ const pwEye = document.getElementById("btnShowPass");
       let h = "<table class=\"data-table\"><thead><tr><th>الحساب</th><th>الاسم</th><th>الصلاحية</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>";
       members.forEach((u) => {
         const isMe = myUid && u.user_id === myUid;
-        const feats = summarizeFeats(u.features);
+        // 🆕 بناء 24: مالك الشركة (role admin وغير سوبر أدمن) صلاحياته كاملة
+        // حتى لو `features` فاضية/غير محفوظة — الملخّص القديم كان بيقول «مفيش صلاحيات» والهيدر «مالك الشركة».
+        const feats = isCompanyOwnerRow(u)
+          ? "✅ كل الصلاحيات (مالك الشركة)"
+          : summarizeFeats(u.features);
    let actions = "";
    if (canManage && !isMe && !u.is_superadmin) {
    actions += "<button class=\"btn small red\" style=\"margin:2px\" type=\"button\" onclick=\"window.__memberDel('" + u.user_id + "')\">🗑️ حذف</button>";
