@@ -129,6 +129,81 @@ html[data-theme="asri"] .tab-btn { border-radius: 6px; }
   #invoicePage[data-tpl="modern"] .inv-totals { border-color: #1E6FB8 !important; }
 }
 
+/* ===== طبقة المطابقة البصرية (ألوان/أحجام/كروت/جداول/أزرار/نماذج) — شكل بس ===== */
+html[data-theme="asri"] {
+  --accent: #146CE9; --sidebar-active: #146CE9;
+  --bg: #E9EFF7; --border: #E1E8F1;
+  --text-primary: #2B3445; --text-secondary: #6B7689; --text-muted: #98A2B3;
+  --asri-top: #247DBD; --asri-card: #fff; --asri-head: #F6F9FC;
+  --asri-side: #1B2B45; --asri-side-hover: #263A5A; --asri-side-text: #D5DEEC;
+  --asri-card-shadow: none;
+  --sel-bg: #EAF2FF; --sel-fg: #146CE9;
+}
+html[data-theme="asri"] body { background: var(--bg); font-size: 14px; }
+html[data-theme="asri"] .app-header { background: var(--asri-top); padding: 5px 14px; min-height: 40px; box-shadow: none; }
+html[data-theme="asri"] .app-header .btn { border-radius: 2px; }
+html[data-theme="asri"] .app-footer { display: none; }
+/* القائمة الجانبية: كحلي داكن أغمق من خلفية المحتوى */
+html[data-theme="asri"] #sidebar.topnav { background: var(--asri-side); border: 0; }
+html[data-theme="asri"] #sidebar .sec-btn, html[data-theme="asri"] #sidebar .nav-btn { color: var(--asri-side-text); border-radius: 2px; font-weight: 600; }
+html[data-theme="asri"] #sidebar .sec-btn:hover, html[data-theme="asri"] #sidebar .nav-btn:hover { background: var(--asri-side-hover); color: #fff; }
+html[data-theme="asri"] #sidebar .sec.open .sec-btn { background: var(--asri-side-hover); color: #fff; }
+html[data-theme="asri"] #sidebar .sec.has-active .sec-btn { box-shadow: inset -3px 0 0 #00B0EF; }
+html[data-theme="asri"] #sidebar .drop { border-inline-start: 0; background: rgba(0,0,0,.18); margin-inline-start: 0; padding: 4px 8px; border-radius: 2px; }
+html[data-theme="asri"] #sidebar .drop .nav-btn { color: #B9C6DB; font-weight: 500; }
+html[data-theme="asri"] #sidebar .drop .nav-btn:hover { background: var(--asri-side-hover); color: #fff; }
+html[data-theme="asri"] #sidebar .drop .nav-btn.active, html[data-theme="asri"] #sidebar .nav-btn.active { background: #146CE9; color: #fff; }
+/* كروت: أبيض + هيدر رمادى فاتح + حد رفيع، زوايا شبه مربعة */
+html[data-theme="asri"] .kpi-card, html[data-theme="asri"] .data-panel, html[data-theme="asri"] .sett-box, html[data-theme="asri"] .panel,
+html[data-theme="asri"] .card, html[data-theme="asri"] .box { background: var(--asri-card); border: 1px solid var(--border); border-radius: 2px; box-shadow: none; }
+html[data-theme="asri"] .view-header { background: transparent; padding: 10px 4px; }
+html[data-theme="asri"] .view-title { font-size: 17px; font-weight: 700; color: #2B3445; }
+/* أزرار مسطّحة بألوان مطابقة */
+html[data-theme="asri"] .btn { border-radius: 2px; box-shadow: none; font-weight: 600; padding: 9px 16px; border: 0; }
+html[data-theme="asri"] .btn.small { padding: 6px 12px; }
+html[data-theme="asri"] .btn.blue { background: #146CE9; color: #fff; }
+html[data-theme="asri"] .btn.sky { background: #00B0EF; color: #fff; }
+html[data-theme="asri"] .btn.green { background: #13B272; color: #fff; }
+html[data-theme="asri"] .btn.gray, html[data-theme="asri"] .btn.light { background: #E4E9F0; color: #5B6679; }
+html[data-theme="asri"] .btn.red { background: #E5484D; color: #fff; }
+html[data-theme="asri"] .btn.orange { background: #F5A524; color: #fff; }
+html[data-theme="asri"] .btn.teal { background: #12A8A0; color: #fff; }
+html[data-theme="asri"] .btn.dark { background: #2F4468; color: #fff; }
+/* نماذج: حقول بيضاء حدّها رفيع، ارتفاع 40، لابل رمادى صغير */
+html[data-theme="asri"] input:not([type=checkbox]):not([type=radio]):not([type=range]), html[data-theme="asri"] select, html[data-theme="asri"] textarea {
+  background: #fff; border: 1px solid #DCE3ED; border-radius: 2px; min-height: 40px; padding: 8px 12px; color: #2B3445; box-shadow: none; }
+html[data-theme="asri"] input:focus, html[data-theme="asri"] select:focus, html[data-theme="asri"] textarea:focus { border-color: #146CE9; outline: 0; box-shadow: 0 0 0 2px rgba(20,108,233,.12); }
+html[data-theme="asri"] label, html[data-theme="asri"] .lbl, html[data-theme="asri"] .field-label { color: #6B7689; font-size: 12.5px; font-weight: 500; }
+/* جداول: هيدر رمادى فاتح، صفوف نظيفة بخط فاصل رفيع بدون تخطيط زيبرا */
+html[data-theme="asri"] .table-wrap { background: #fff; border: 1px solid var(--border); border-radius: 2px; box-shadow: none; }
+html[data-theme="asri"] .dgv thead th { background: #F6F9FC; color: #4A5568; font-weight: 700; border-bottom: 1px solid #E1E8F1; border-inline: 0; }
+html[data-theme="asri"] .dgv tbody td { border-bottom: 1px solid #EEF2F7; border-inline: 0; padding-block: 11px; }
+html[data-theme="asri"] .dgv tbody tr:nth-child(even) { background: transparent; }
+html[data-theme="asri"] .dgv tbody tr:hover { background: #F6F9FC; }
+html[data-theme="asri"] .dgv tbody tr.selected { background: #EAF2FF; color: #146CE9; }
+html[data-theme="asri"] .tab-btn { border-radius: 0; background: transparent; border: 0; border-bottom: 2px solid transparent; color: #3A4458; font-weight: 600; }
+html[data-theme="asri"] .tab-btn.active { background: transparent; color: #146CE9; border-bottom-color: #146CE9; }
+html[data-theme="asri"] .modal { border-radius: 2px; }
+/* شريط علوي صف واحد رفيع */
+@media screen and (min-width: 861px) {
+  html[data-theme="asri"] .app-header { flex-wrap: nowrap; gap: 10px; align-items: center; min-height: 40px; padding: 4px 14px; }
+  html[data-theme="asri"] .app-header .app-title { font-size: 14px; white-space: nowrap; }
+  html[data-theme="asri"] .app-header .app-sub { display: none; }
+  html[data-theme="asri"] .app-header .header-left { flex-wrap: nowrap; gap: 8px; margin-inline-start: auto; font-size: 12px; white-space: nowrap; }
+  html[data-theme="asri"] .app-header .btn.small { padding: 5px 10px; font-size: 12px; line-height: 1.2; }
+  html[data-theme="asri"] .app-header .sync-long { display: none; }
+  html[data-theme="asri"] .app-header .sync-short { display: inline; }
+  html[data-theme="asri"] #clock { display: none; }
+}
+/* مشاركة الفاتورة: واتساب أولًا وبلون الإجراء الرئيسي (أخضر) — ترتيب بصري بس */
+html[data-theme="asri"] #mInvActions .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+html[data-theme="asri"] #btnInvActPdf, html[data-theme="asri"] #btnVanPdfShare { order: -1; background: #13B272; color: #fff; }
+html[data-theme="asri"] .inv-total-box { background: #fff; border: 1px solid var(--border); border-radius: 2px; border-top: 3px solid #146CE9; color: #2B3445; }
+html[data-theme="asri"] .inv-total-box * { color: inherit; }
+html[data-theme="asri"] .pay-panel, html[data-theme="asri"] .fld.fld-cust { background: #fff; border: 1px solid var(--border); border-radius: 2px; }
+html[data-theme="asri"] .pay-panel { border-inline-start: 3px solid #13B272; }
+html[data-theme="asri"] .pos-fields, html[data-theme="asri"] .pos-footer { border-radius: 2px; }
+
 /* ===== Dark: متغيّرات وإصلاحات يدوية (الباقي في الجزء المولَّد آليًا) ===== */
 @media screen {
 html[data-theme="asri"][data-variant="dark"] {
@@ -143,7 +218,8 @@ html[data-theme="asri"][data-variant="dark"] {
   --danger: #E0584E;
   --info: #3B8BD4;
   --teal: #12A3A0;
-  --bg: #0B1219;
+  --bg: #141E2B;
+  --asri-side: #090E15; --asri-side-hover: #172233; --asri-side-text: #B8C6D8; --asri-head: #1A2634;
   --border: #26323F;
   --text-primary: #E5ECF4;
   --text-secondary: #A5B5C8;
@@ -151,7 +227,7 @@ html[data-theme="asri"][data-variant="dark"] {
   --sel-bg: #17304A;
   --sel-fg: #A9D1FF;
   --asri-top: #12263B;
-  --asri-card: #121C27;
+  --asri-card: #19232F;
   --asri-card-shadow: 0 1px 3px rgba(0,0,0,.5);
   --inv-bg: #10161E;
 }
@@ -430,4 +506,13 @@ html[data-theme="asri"][data-variant="dark"] .prod-drop .scan-act.active, html[d
 html[data-theme="asri"][data-variant="dark"] #mVanRepLogBox > .modal-actions, html[data-theme="asri"][data-variant="dark"] #mVanReportBox > .modal-actions { background:#10161E !important }
 html[data-theme="asri"][data-variant="dark"] .van-pay-chks .shift-kv span { color:#97A5B9 !important }
 html[data-theme="asri"][data-variant="dark"] .pharma-form input, html[data-theme="asri"][data-variant="dark"] .pharma-form select { background:#10161E !important }
+}
+@media screen {
+html[data-theme="asri"][data-variant="dark"] .inv-total-box { background: var(--asri-card) !important; border-color: var(--border) !important; border-top-color: #2F80D0 !important; color: var(--text-primary) !important; }
+html[data-theme="asri"][data-variant="dark"] .pay-panel, html[data-theme="asri"][data-variant="dark"] .fld.fld-cust { background: var(--asri-card) !important; border-color: var(--border) !important; }
+html[data-theme="asri"][data-variant="dark"] .pay-panel { border-inline-start: 3px solid #13B272 !important; }
+html[data-theme="asri"][data-variant="dark"] .pos-footer input { background: #0E1620 !important !important; color: var(--text-primary) !important !important; }
+html[data-theme="asri"][data-variant="dark"] .pos-fields, html[data-theme="asri"][data-variant="dark"] .pos-footer, html[data-theme="asri"][data-variant="dark"] .table-wrap { background: var(--asri-card) !important; border-color: var(--border) !important; }
+html[data-theme="asri"][data-variant="dark"] .inv-total-box .t-label, html[data-theme="asri"][data-variant="dark"] .inv-total-box .t-value, html[data-theme="asri"][data-variant="dark"] .inv-total-box .t-cur { color: var(--text-primary) !important; }
+html[data-theme="asri"][data-variant="dark"] .pay-panel-cash { background: #132B20 !important; }
 }

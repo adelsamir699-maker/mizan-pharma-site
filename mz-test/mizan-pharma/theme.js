@@ -1,7 +1,8 @@
 /* theme.js — مظهر البرنامج (كلاسيك / عصرى Light-Dark) + قالب طباعة الفاتورة.
    مبدأ التصميم: ملف مستقل بدون أي لمس لمنطق البرنامج (app.js/data.js/cloud.js ما اتغيّروش).
    - الكلاسيك = الافتراضي: ما بيتحمّل أي CSS إضافي ولا بيتغيّر أي attribute.
-   - الاختيار بيتحفظ لكل مؤسسة على الجهاز (localStorage: mizan_theme_v1 → { orgId: {theme, variant, inv} }).
+   - الاختيار بيتحفظ لكل مؤسسة على السيرفر (organizations.ui_theme عبر RPC mizan_org_set_theme، لصاحب الشركة بس)
+     وبيتتابع على كل الأجهزة؛ نسخة محلية في localStorage (mizan_theme_v1) للتشغيل السريع قبل وصول بيانات المؤسسة.
    - الملف مش بيقرأ ولا بيكتب أي بيانات محاسبية. */
 (function () {
   "use strict";
@@ -21,8 +22,20 @@
   function readAll() {
     try { var o = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); return (o && typeof o === "object") ? o : {}; } catch (e) { return {}; }
   }
+  function serverCfg() {
+    try { var o = window.DATA && DATA.org ? DATA.org() : null; var t = o && o.ui_theme; return (t && typeof t === "object") ? t : null; } catch (e) { return null; }
+  }
+  function canEdit() {
+    try {
+      var p = DATA.getProfile && DATA.getProfile();
+      var a = DATA.accessInfo ? DATA.accessInfo() : null;
+      return !!((p && p.role === "admin") || (a && (a.role === "admin" || a.is_superadmin === true)) || (p && p.is_superadmin === true));
+    } catch (e) { return false; }
+  }
   function readCfg(org) {
-    var c = readAll()[org] || {};
+    var sc = serverCfg();
+    var c = sc || readAll()[org] || {};
+    if (sc) { var all = readAll(); if (JSON.stringify(all[org]) !== JSON.stringify(sc)) { all[org] = sc; try { localStorage.setItem(LS_KEY, JSON.stringify(all)); } catch (e) { } } }
     return {
       theme: c.theme === "asri" ? "asri" : "classic",
       variant: c.variant === "dark" ? "dark" : "light",
@@ -100,8 +113,24 @@
       if (t.dataset.theme) cfg.theme = t.dataset.theme;
       if (t.dataset.variant) cfg.variant = t.dataset.variant;
       if (t.dataset.inv) cfg.inv = t.dataset.inv;
+      if (!canEdit()) { return; }
+      var prev = readAll()[org];
       writeCfg(org, cfg);
       apply();
+      var note = document.getElementById("themeNote");
+      if (window.DATA && DATA.client) {
+        Promise.resolve(DATA.client().rpc("mizan_org_set_theme", { p_theme: cfg.theme, p_variant: cfg.variant, p_inv: cfg.inv === "classic" ? "current" : cfg.inv })).then(function (r) {
+          if (r && r.error) throw r.error;
+          try { var o = DATA.org && DATA.org(); if (o) o.ui_theme = { theme: cfg.theme, variant: cfg.variant, inv: cfg.inv === "classic" ? "current" : cfg.inv }; } catch (e) { }
+          if (note) { note.textContent = "✅ تم الحفظ لمؤسستك على كل الأجهزة"; }
+        }).catch(function (e) {
+          var all = readAll(); if (prev) all[org] = prev; else delete all[org];
+          try { localStorage.setItem(LS_KEY, JSON.stringify(all)); } catch (x) { }
+          apply();
+          var n2 = document.getElementById("themeNote");
+          if (n2) n2.textContent = "⚠️ تعذّر الحفظ على السيرفر: " + ((e && e.message) || e);
+        });
+      }
     });
     return box;
   }
@@ -110,9 +139,11 @@
     if (!view || view.hidden) return;
     var box = buildBox(); if (!box) return;
     var cfg = readCfg(orgId());
+    if (!canEdit()) { box.hidden = true; box.innerHTML = ""; return; }
+    box.hidden = false;
     box.innerHTML =
       '<div class="panel-title">🎨 مظهر البرنامج وقالب طباعة الفاتورة</div>' +
-      '<p class="login-sub">الاختيار بيتطبّق فورًا ويخص مؤسستك على الجهاز ده. الأرقام والحسابات والفواتير واحدة في كل المظاهر، المتغيّر الشكل بس.</p>' +
+      '<p class="login-sub">الاختيار بيتطبّق فورًا ويتحفظ لمؤسستك على كل الأجهزة، وصاحب الشركة بس هو اللي يغيّره. الأرقام والحسابات والفواتير واحدة في كل المظاهر، المتغيّر الشكل بس.</p>' +
       '<div class="thm-row">' +
       card("theme", "classic", "كلاسيك", "الشكل الحالي بدون أي تغيير (القائمة من فوق)", cfg.theme === "classic") +
       card("theme", "asri", "عصرى", "شكل جديد، القائمة على اليمين", cfg.theme === "asri") +
@@ -126,11 +157,12 @@
       card("inv", "classic", "الحالي", "الشكل المعتاد", cfg.inv === "classic") +
       card("inv", "compact", "مبسّط", "أبيض وأسود، أخف حبرًا", cfg.inv === "compact") +
       card("inv", "modern", "عصرى", "ترويسة ملوّنة وجدول مرتّب", cfg.inv === "modern") +
-      "</div>";
+      '</div><div class="thm-sub" id="themeNote"></div>';
   }
 
   function boot() {
     apply();
+    var tries = 0, tm = setInterval(function () { apply(); if (++tries > 30 || serverCfg() !== null) clearInterval(tm); }, 1000);
     var u = document.getElementById("userInfo");
     if (u && window.MutationObserver) new MutationObserver(apply).observe(u, { childList: true, characterData: true, subtree: true });
     var v = document.getElementById("viewClientSettings");
