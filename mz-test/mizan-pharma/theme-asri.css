@@ -138,6 +138,7 @@ html[data-theme="asri"] {
   --asri-side: #1B2B45; --asri-side-hover: #263A5A; --asri-side-text: #D5DEEC;
   --asri-card-shadow: none;
   --sel-bg: #EAF2FF; --sel-fg: #146CE9;
+  --text: #2B3445; --line: #E1E8F1; --ink: #2B3445;
 }
 html[data-theme="asri"] body { background: var(--bg); font-size: 14px; }
 html[data-theme="asri"] .app-header { background: var(--asri-top); padding: 5px 14px; min-height: 40px; box-shadow: none; }
@@ -203,6 +204,31 @@ html[data-theme="asri"] .inv-total-box * { color: inherit; }
 html[data-theme="asri"] .pay-panel, html[data-theme="asri"] .fld.fld-cust { background: #fff; border: 1px solid var(--border); border-radius: 2px; }
 html[data-theme="asri"] .pay-panel { border-inline-start: 3px solid #13B272; }
 html[data-theme="asri"] .pos-fields, html[data-theme="asri"] .pos-footer { border-radius: 2px; }
+/* شاشة POS على الكمبيوتر: عنوان وإدخال الصنف بسطر واحد مضغوط */
+@media screen and (min-width: 861px) {
+  html[data-theme="asri"] #viewSales .view-header.inv-head { padding: 4px 4px 6px; margin: 0; align-items: center; flex-wrap: nowrap; gap: 10px; }
+  html[data-theme="asri"] #viewSales .view-title { font-size: 15px; white-space: nowrap; }
+  html[data-theme="asri"] #viewSales .view-title .screen-only { display: none; }
+  html[data-theme="asri"] #viewSales .view-actions { flex-wrap: nowrap; gap: 6px; }
+  html[data-theme="asri"] #viewSales .view-actions .btn { padding: 6px 12px; font-size: 12px; white-space: nowrap; }
+  html[data-theme="asri"] #viewSales .pos-fields { padding: 8px 10px; }
+  html[data-theme="asri"] #viewSales .pos-row.inv-entry-row { display: flex; flex-wrap: nowrap; align-items: flex-end; gap: 8px; }
+  html[data-theme="asri"] #viewSales .inv-entry-row .fld { min-width: 0; margin: 0; }
+  html[data-theme="asri"] #viewSales .inv-entry-row .fld.grow { flex: 3 1 190px; }
+  html[data-theme="asri"] #viewSales .inv-entry-row .fld-card { display: block; overflow: visible; }
+  html[data-theme="asri"] #viewSales .inv-entry-row .stock-hint { white-space: nowrap; font-size: 10.5px; padding: 0 6px; position: absolute; top: 100%; right: 0; margin-top: 2px; z-index: 3; line-height: 1.4; }
+  html[data-theme="asri"] #viewSales .inv-entry-row .fld.grow { position: relative; }
+  html[data-theme="asri"] #viewSales .pos-fields { padding-bottom: 22px; }
+  html[data-theme="asri"] #viewSales .inv-entry-row .fld-wh label, html[data-theme="asri"] #viewSales .inv-entry-row .fld-qty label { overflow: hidden; text-overflow: ellipsis; display: block; }
+  html[data-theme="asri"] #viewSales .inv-entry-row .fld-code { flex: 1 1 110px; }
+  html[data-theme="asri"] #viewSales .inv-entry-row .fld-qty, html[data-theme="asri"] #viewSales .inv-entry-row .fld-price { flex: 0 1 80px; }
+  html[data-theme="asri"] #viewSales .inv-entry-row .fld-wh { flex: 0 1 130px; }
+  html[data-theme="asri"] #viewSales .inv-entry-row .fld-btn { flex: 0 0 auto; }
+  html[data-theme="asri"] #viewSales .inv-entry-row input, html[data-theme="asri"] #viewSales .inv-entry-row select { min-height: 36px; padding: 6px 8px; width: 100%; }
+  html[data-theme="asri"] #viewSales .inv-entry-row label { font-size: 11.5px; white-space: nowrap; }
+  html[data-theme="asri"] #viewSales .inv-entry-row .btn { white-space: nowrap; padding: 6px 8px; font-size: 12px; }
+  html[data-theme="asri"] #viewSales .inv-entry-row .fld-btn .btn { min-width: 0; width: auto; }
+}
 
 /* ===== Dark: متغيّرات وإصلاحات يدوية (الباقي في الجزء المولَّد آليًا) ===== */
 @media screen {
@@ -230,6 +256,7 @@ html[data-theme="asri"][data-variant="dark"] {
   --asri-card: #19232F;
   --asri-card-shadow: 0 1px 3px rgba(0,0,0,.5);
   --inv-bg: #10161E;
+  --text: #E5ECF4; --line: #26323F; --ink: #E5ECF4;
 }
 html[data-theme="asri"][data-variant="dark"] body { background: var(--bg); color: var(--text-primary); }
 html[data-theme="asri"][data-variant="dark"] .app-header { background: #12263B; border-bottom: 1px solid #1D3855; }
@@ -515,4 +542,30 @@ html[data-theme="asri"][data-variant="dark"] .pos-footer input { background: #0E
 html[data-theme="asri"][data-variant="dark"] .pos-fields, html[data-theme="asri"][data-variant="dark"] .pos-footer, html[data-theme="asri"][data-variant="dark"] .table-wrap { background: var(--asri-card) !important; border-color: var(--border) !important; }
 html[data-theme="asri"][data-variant="dark"] .inv-total-box .t-label, html[data-theme="asri"][data-variant="dark"] .inv-total-box .t-value, html[data-theme="asri"][data-variant="dark"] .inv-total-box .t-cur { color: var(--text-primary) !important; }
 html[data-theme="asri"][data-variant="dark"] .pay-panel-cash { background: #132B20 !important; }
+html[data-theme="asri"][data-variant="dark"][data-pos="cards"] #viewSales #fldPosCust::before, html[data-theme="asri"][data-variant="dark"][data-pos="cards"] #viewSales .pos-fields::before { background: var(--asri-head) !important; color: var(--text-primary) !important; }
+}
+
+/* متغيّر «كروت» لشاشة POS (معاينة): بطاقة بيانات العميل بجانب بطاقة إدخال الصنف، مثل شكل فورم الفاتورة. شكل بس. */
+@media screen and (min-width: 861px) {
+  html[data-theme="asri"][data-pos="cards"] #viewSales .pos-shell { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 12px; align-items: start; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales .pos-main, html[data-theme="asri"][data-pos="cards"] #viewSales .pos-side { display: contents; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales #fldPosCust { grid-column: 1; grid-row: 1; align-self: stretch; padding: 0; overflow: hidden; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales .pos-fields { grid-column: 2; grid-row: 1; padding: 0 0 8px; background: #fff; border: 1px solid var(--border); border-radius: 2px; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales .inv-items-wrap { grid-column: 1 / -1; grid-row: 2; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales #invTotalBox { grid-column: 1; grid-row: 3; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales .pos-footer { grid-column: 2; grid-row: 3; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales #posPayPanel { grid-column: 1 / -1; grid-row: 4; }
+  /* هيدر كل كارت */
+  html[data-theme="asri"][data-pos="cards"] #viewSales #fldPosCust::before { content: "معلومات العميل"; display: block; padding: 12px 16px; background: var(--asri-head); border-bottom: 1px solid var(--border); font-weight: 700; color: var(--text); }
+  html[data-theme="asri"][data-pos="cards"] #viewSales .pos-fields::before { content: "بيانات الصنف"; display: block; padding: 12px 16px; background: var(--asri-head); border-bottom: 1px solid var(--border); font-weight: 700; color: var(--text); margin-bottom: 10px; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales #fldPosCust > * { margin-inline: 16px; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales #fldPosCust > label { display: block; margin-top: 14px; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales #fldPosCust > select { margin-bottom: 16px; width: calc(100% - 32px); }
+  /* إدخال الصنف كشبكة بدل سطر واحد */
+  html[data-theme="asri"][data-pos="cards"] #viewSales .pos-row.inv-entry-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 14px; padding: 0 16px; align-items: end; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales .inv-entry-row .fld.grow { grid-column: span 2; position: relative; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales .inv-entry-row .fld-scan { grid-column: auto; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales .inv-entry-row .stock-hint { position: static; display: inline-block; margin-inline-start: 8px; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales .pos-fields { padding-bottom: 16px; }
+  html[data-theme="asri"][data-pos="cards"] #viewSales .view-header.inv-head { margin-bottom: 8px; }
 }

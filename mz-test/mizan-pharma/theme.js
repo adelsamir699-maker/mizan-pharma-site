@@ -22,8 +22,22 @@
   function readAll() {
     try { var o = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); return (o && typeof o === "object") ? o : {}; } catch (e) { return {}; }
   }
-  function serverCfg() {
-    try { var o = window.DATA && DATA.org ? DATA.org() : null; var t = o && o.ui_theme; return (t && typeof t === "object") ? t : null; } catch (e) { return null; }
+  var srv = { org: "", cfg: null, state: "none" }; // state: none | loading | done
+  function realOrg() {
+    try { var a = DATA.accessInfo && DATA.accessInfo(); if (a && a.org_id) return a.org_id; var o = DATA.org && DATA.org(); if (o && o.id) return o.id; } catch (e) { }
+    return "";
+  }
+  function serverCfg() { return srv.cfg; }
+  function fetchServer() {
+    var id = realOrg();
+    if (!id || !window.DATA || !DATA.client) return;
+    if (srv.org === id && srv.state !== "none") return;
+    srv = { org: id, cfg: null, state: "loading" };
+    Promise.resolve(DATA.client().from("organizations").select("ui_theme").eq("id", id).maybeSingle()).then(function (r) {
+      var t = r && r.data && r.data.ui_theme;
+      srv.cfg = (t && typeof t === "object") ? t : null; srv.state = "done";
+      apply();
+    }).catch(function () { srv.state = "done"; });
   }
   function canEdit() {
     try {
@@ -64,7 +78,8 @@
     if (cfg.inv === "classic") p.removeAttribute("data-tpl"); else p.setAttribute("data-tpl", cfg.inv);
   }
   function apply() {
-    if (!loggedIn()) { clearAttrs(); applyInv({ inv: "classic" }); return; }
+    if (!loggedIn()) { clearAttrs(); applyInv({ inv: "classic" }); srv = { org: "", cfg: null, state: "none" }; return; }
+    fetchServer();
     var cfg = readCfg(orgId());
     if (cfg.theme === "asri") {
       ensureCss();
@@ -114,16 +129,18 @@
       if (t.dataset.variant) cfg.variant = t.dataset.variant;
       if (t.dataset.inv) cfg.inv = t.dataset.inv;
       if (!canEdit()) { return; }
-      var prev = readAll()[org];
+      var prev = readAll()[org]; var prevSrv = srv.cfg;
+      var invS = cfg.inv === "classic" ? "current" : cfg.inv;
+      srv.cfg = { theme: cfg.theme, variant: cfg.variant, inv: invS };
       writeCfg(org, cfg);
       apply();
       var note = document.getElementById("themeNote");
       if (window.DATA && DATA.client) {
         Promise.resolve(DATA.client().rpc("mizan_org_set_theme", { p_theme: cfg.theme, p_variant: cfg.variant, p_inv: cfg.inv === "classic" ? "current" : cfg.inv })).then(function (r) {
           if (r && r.error) throw r.error;
-          try { var o = DATA.org && DATA.org(); if (o) o.ui_theme = { theme: cfg.theme, variant: cfg.variant, inv: cfg.inv === "classic" ? "current" : cfg.inv }; } catch (e) { }
           if (note) { note.textContent = "✅ تم الحفظ لمؤسستك على كل الأجهزة"; }
         }).catch(function (e) {
+          srv.cfg = prevSrv;
           var all = readAll(); if (prev) all[org] = prev; else delete all[org];
           try { localStorage.setItem(LS_KEY, JSON.stringify(all)); } catch (x) { }
           apply();
