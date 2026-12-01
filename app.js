@@ -743,9 +743,23 @@
    * بس هو اللي يسأل عن الاشتراك/الحضور/لوحة المالك. باقي التابات بتشتغل من الحالة
    * المحلية، وأول ما التاب القائد يتقفل أو يقدم، واحد تاني ياخد القيادة أوتوماتيك.
    * الكتابة/الحفظ **مش** مقفولة: أي تاب يقدر يحفظ عادي. */
-  const LS_NET_LEADER = "mizan_net_leader_v1";
+  /* 🛡 تاب واحد بس لكل تطبيق: الويب والفارما على نفس الـorigin ⇒ كل ثوابت القيادة متسمّمة بالتطبيق
+     (وإلا فتح البرنامجين مع بعض كان هيضربوا على نفس القفل). */
+  const APP_TAG = (location.pathname.indexOf("mizan-pharma") !== -1) ? "pharma" : "web";
+  const LS_NET_LEADER = "mizan_net_leader_v1_" + APP_TAG;
   const NET_LEADER_TTL_MS = 12000;
-  const NET_TAB_ID = "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const NET_TAB_BORN = Date.now();
+  // معرّف التاب ثابت عبر الريلود (sessionStorage) عشان الريلود يسترجع قيادته فورًا بدل انتظار الـTTL
+  const NET_TAB_ID = (function () {
+    try {
+      const k = "mizan_tab_id_" + APP_TAG;
+      const s = sessionStorage.getItem(k);
+      if (s) return s;
+      const n = "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      sessionStorage.setItem(k, n);
+      return n;
+    } catch (e) { return "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  })();
   let netLeaderTimer = null;
 
   function netLeaderRead() {
@@ -759,23 +773,165 @@
     if (!cur || cur.id === NET_TAB_ID) return true;
     return (Date.now() - Number(cur.at || 0)) > NET_LEADER_TTL_MS;
   }
+  // 📡 قناة التابات (نفس الـorigin ونفس التطبيق) — ping/pong + تسليم القيادة
+  let tabBlocked = false;
+  let _tabBc = null;
+  function tabChannel() {
+    if (_tabBc !== null) return _tabBc || null;
+    try { _tabBc = new BroadcastChannel("mizan-tabs-" + APP_TAG); } catch (e) { _tabBc = false; }
+    return _tabBc || null;
+  }
+  /* 🛡 الفلاش الأخير قبل الحجب (شرط المالك): كل المعلّق يرفع للسحابة **قبل** ما شاشة الحجب تظهر.
+     الضمانة الأساسية قايمة أصلًا (الحفظ محلي أولًا + طابور الرفع على القرص) — الفلاش ده بيخلي
+     «لحظة الحجب» نضيفة: مفيش تاب بيتقفل وفيه شغل معلّق. سقف ١٥ ثانية، وأوفلاين ⇒ تحذير صادق. */
+  function finalFlushPending() {
+    const jobs = [];
+    try { ALL_ROW_PUSHERS.forEach(function (p) { if (p.state.dirty.size || p.state.removed.size) jobs.push(Promise.resolve(p.flush()).catch(function () { })); }); } catch (e) { }
+    try { if (typeof productsDirty !== "undefined" && (productsDirty.size || productsRemoved.size) && typeof productsFlush === "function") jobs.push(Promise.resolve(productsFlush()).catch(function () { })); } catch (e) { }
+    try { if (typeof accountsDirty !== "undefined" && (accountsDirty.size || accountsRemoved.size) && typeof accountsFlush === "function") jobs.push(Promise.resolve(accountsFlush()).catch(function () { })); } catch (e) { }
+    try { jobs.push(Promise.resolve(auditFlushNow()).catch(function () { })); } catch (e) { }
+    const cap = new Promise(function (res) { setTimeout(res, 15000); });
+    return Promise.race([Promise.all(jobs), cap]).then(function () {
+      try { syncToLocalDisk(); } catch (e) { }
+      try { return uploadsPendingCount(); } catch (e) { return -1; }
+    });
+  }
+  function showTabBlockedShell(innerHtml) {
+    let ov = document.getElementById("tabBlockedOverlay");
+    if (!ov) {
+      ov = document.createElement("div");
+      ov.id = "tabBlockedOverlay";
+      ov.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:#10271d;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;gap:14px;";
+      (document.body || document.documentElement).appendChild(ov);
+    }
+    ov.innerHTML = innerHtml;
+    return ov;
+  }
+  /* 🛡 وضع الحجب: التاب التاني بيقف كل حلقاته. الترتيب إلزامي: وقف الحلقات ⇒ شاشة «جارى رفع
+     البيانات...» ⇒ فلاش كامل للطابور ⇒ **وبعدها** شاشة الحجب. مفيش ادعاء رفع باطل: لو فضل
+     معلّق (أوفلاين/فشل) الشاشة بتقول العدد بالحرف وإنه هيرفع عند فتح البرنامج على الجهاز ده. */
+  // opts.crossDevice ⇒ الحجب جاي من قفل الجهاز التاني (mizan_sessions): بلا زرار «روح للتاب»
+  // (جهاز تاني، الخدعة ما تنفعش) — زرار واحد «دخول من هنا» بيرجع لشاشة الدخول بعد الفلاش.
+  function enterTabBlockedMode(opts) {
+    if (tabBlocked) return;
+    tabBlocked = true;
+    const crossDev = !!(opts && opts.crossDevice);
+    try { stopPlanWatch(); stopPresence(); stopPresenceView(); } catch (e) { }
+    try { if (typeof upPendingTimer !== "undefined" && upPendingTimer) { clearInterval(upPendingTimer); upPendingTimer = null; } } catch (e) { }
+    try {
+      showTabBlockedShell('<div style="font-size:52px">⏫</div><h2 style="margin:0">جارى رفع البيانات...</h2><p style="margin:0">ثانية واحدة — بنتأكد إن كل شغلك وصل السحابة قبل ما التاب ده يتقفل.</p>');
+    } catch (e) { }
+    const finish = function () {
+      let left = 0;
+      try { left = uploadsPendingCount(); } catch (e) { }
+      try {
+        showTabBlockedShell(
+          '<div style="font-size:52px">🖥️</div>' +
+          (crossDev
+            ? '<h2 style="margin:0">الحساب اتفتح على جهاز تاني</h2>'
+            : '<h2 style="margin:0">البرنامج مفتوح من جهاز/تاب آخر</h2>') +
+          (left > 0
+            ? '<p style="margin:0;max-width:440px;line-height:1.9;color:#f1c40f">⚠️ فيه ' + left + ' تعديل ماوصلش السحابة (غالبًا انقطاع نت). مضمونين على الجهاز ده — هيرفعوا لوحدهم أول ما البرنامج يتفتح هنا تاني.</p>'
+            : '<p style="margin:0;max-width:440px;line-height:1.9">كل بياناتك اترفعت ✅. ممنوع تشغيل نسختين مع بعض عشان البيانات ما تتلخبطش. لو التاب التاني اتقفل، البرنامج هيفتح هنا لوحده خلال ثواني.</p>') +
+          (crossDev
+            ? '<button id="btnTabLogin" style="padding:10px 22px;font-size:16px;border-radius:10px;border:0;background:#c9a227;color:#10271d;cursor:pointer;font-weight:bold">🔄 دخول من هنا</button>'
+            : '<button id="btnTabGoto" style="padding:10px 22px;font-size:16px;border-radius:10px;border:0;background:#c9a227;color:#10271d;cursor:pointer;font-weight:bold">↩️ روح للتاب المفتوح</button>' +
+              '<button id="btnTabTake" style="padding:8px 18px;font-size:14px;border-radius:10px;border:1px solid #c9a227;background:transparent;color:#c9a227;cursor:pointer">اشتغل من هنا بدلًا</button>'));
+        const relog = document.getElementById("btnTabLogin");
+        if (relog) relog.addEventListener("click", function () {
+          const out = (window.DATA && window.DATA.logout) ? window.DATA.logout() : Promise.resolve();
+          out.catch(function () { }).then(function () { try { location.reload(); } catch (e) { } });
+        });
+        const go = document.getElementById("btnTabGoto");
+        if (go) go.addEventListener("click", function () {
+          // خدعة window.open باسم النافذة: كروم/إيدج بيفوكسوا النافذة المسماة الموجودة (نفس الـorigin)
+          try { const w = window.open("", "mizan-app-window-" + APP_TAG); if (w && w.focus) w.focus(); } catch (e) { }
+        });
+        const take = document.getElementById("btnTabTake");
+        if (take) take.addEventListener("click", function () {
+          // تجاوز صريح من المستخدم: التاب ده ياخد القيادة والتاب القديم يتحجب (وهو كمان بيفلّش قبل ما يتحجب)
+          try { const bc = tabChannel(); if (bc) bc.postMessage("mizan-force-claim"); } catch (e) { }
+          try { netLeaderBeat(); } catch (e) { }
+          setTimeout(function () { location.reload(); }, 400);
+        });
+      } catch (e) { }
+      startTabBlockWatch();
+    };
+    // أوفلاين: مفيش فلاش أصلًا — على شاشة الحجب مباشرة مع التحذير الصادق بالعدد
+    if (typeof isUpOnline === "function" && !isUpOnline()) { finish(); return; }
+    finalFlushPending().then(finish, finish);
+  }
+  function startTabBlockWatch() {
+    // مراقبة محلية بس (بلا شبكة): القفل فضى (التاب الأول اتقفل/مات) ⇒ ريلود واشتغال طبيعي
+    let pingWaiting = false;
+    setInterval(function () {
+      if (!tabBlocked) return;
+      const cur = netLeaderRead();
+      const stale = !cur || (Date.now() - Number(cur.at || 0)) > NET_LEADER_TTL_MS;
+      if (!stale || pingWaiting) return;
+      pingWaiting = true;
+      const bc = tabChannel();
+      if (!bc) { location.reload(); return; }
+      let ponged = false;
+      const onMsg = function (ev) { if (ev && ev.data === "mizan-pong") ponged = true; };
+      bc.addEventListener("message", onMsg);
+      try { bc.postMessage("mizan-ping"); } catch (e) { }
+      setTimeout(function () {
+        bc.removeEventListener("message", onMsg);
+        pingWaiting = false;
+        if (!ponged) location.reload();
+      }, 1200);
+    }, 2000);
+    // التسليم السريع: التاب القائد قفل طبيعي ⇒ ريلود فوري
+    const bc2 = tabChannel();
+    if (bc2) bc2.addEventListener("message", function (ev) {
+      if (ev && ev.data === "mizan-release" && tabBlocked) setTimeout(function () { location.reload(); }, 250);
+    });
+  }
+
   function netLeaderInit() {
     if (netLeaderTimer !== null) return;
-    netLeaderBeat();
+    // 🛡 أول فاتح يقود: قفل طازج باسم تاب تاني ⇒ ما نكتبش فوقه (التاب ده يتحجب تحت)
+    const cur0 = netLeaderRead();
+    const fresh0 = cur0 && String(cur0.id) !== NET_TAB_ID && (Date.now() - Number(cur0.at || 0)) < NET_LEADER_TTL_MS;
+    if (!fresh0) netLeaderBeat();
     netLeaderTimer = setInterval(() => {
-      if (netLeader()) netLeaderBeat();
+      if (!tabBlocked && netLeader()) netLeaderBeat();
     }, 4000);
+    // فتح متزامن لتابين في نفس اللحظة: الأقدم ميلادًا (born) يفوز — لو اتكتب فوقنا بتاب أصغر نرجّع قفلنا
+    setTimeout(() => {
+      if (tabBlocked) return;
+      const cur = netLeaderRead();
+      if (!cur) return;
+      if (String(cur.id) === NET_TAB_ID) return;
+      if (Number(cur.born || 0) > NET_TAB_BORN) { netLeaderBeat(); return; }
+      enterTabBlockedMode();
+    }, 600);
+    if (!netLeader()) { enterTabBlockedMode(); return; }
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) return;
-      netLeaderBeat();
-      if (DATA.isOnline()) checkPlanNow(true).catch(() => { });
+      if (document.hidden || tabBlocked) return;
+      if (netLeader()) netLeaderBeat();
+      if (!tabBlocked && netLeader() && DATA.isOnline()) checkPlanNow(true).catch(() => { });
     });
     window.addEventListener("storage", (ev) => {
-      if (ev.key !== LS_NET_LEADER) return;
+      if (ev.key !== LS_NET_LEADER || tabBlocked) return;
       if (!netLeader()) return;
       netLeaderBeat();
       if (DATA.isOnline()) checkPlanNow(true).catch(() => { });
     });
+    // 📡 ردود القناة: القائد بيرد على ping + بيسلّم لو جه force-claim + بيعلن قفله عند الإغلاق
+    const bc = tabChannel();
+    if (bc) bc.addEventListener("message", (ev) => {
+      const m = ev && ev.data;
+      if (m === "mizan-ping") { if (netLeader() && !tabBlocked) { try { bc.postMessage("mizan-pong"); } catch (e) { } } }
+      else if (m === "mizan-force-claim") { enterTabBlockedMode(); }
+    });
+    window.addEventListener("pagehide", () => {
+      try { const c = netLeaderRead(); if (c && String(c.id) === NET_TAB_ID) localStorage.removeItem(LS_NET_LEADER); } catch (e) { }
+      try { const b = tabChannel(); if (b) b.postMessage("mizan-release"); } catch (e) { }
+    });
+    // اسم ثابت للنافذة عشان زرار «روح للتاب المفتوح» يفوكسها (window.open بالاسم — كروم/إيدج)
+    try { window.name = "mizan-app-window-" + APP_TAG; } catch (e) { }
   }
   try {
     if (/(^|[?&])nettest=1(&|$)/.test(String(location.search || ""))) {
@@ -2970,6 +3126,9 @@
      (٢) مصالحة مع السحابة: أي صف محلي مش هناك يرجع مطلوب رفع
      بتتنادى: أول ما النت يرجع، وبعد كل دمج سحابي، وكل HEAL_MS في المراقب الدوري. */
   const HEAL_MS = 30000;
+  const HEAL_IDLE_MS = 600000;      // 🛡 L2: سكون نظيف (بلا طابور وبلا تفاعل) ⇒ مصالحة كل ١٠ دقايق بدل ٣٠ ثانية
+  const USER_ACTIVE_MS = 120000;    // تفاعل خلال آخر دقيقتين = المستخدم شغال ⇒ إيقاع سريع
+  let lastUserActivityAt = Date.now();
   let lastHealAt = 0;
   function healUnsynced(force) {
     if (!inCompanySession()) return Promise.resolve(0);
@@ -2983,7 +3142,11 @@
       back += (Number(pd) || 0) + (Number(ad) || 0);
     } catch (e) { }
     if (!isUpOnline() || A.adopting || A.cleaning) return Promise.resolve(back);
-    if (!force && Date.now() - lastHealAt < HEAL_MS) return Promise.resolve(back);
+    // 🛡 L2: المصالحة على التاب القائد بس، وبإيقاع متكيف — طابور فيه شغل أو تفاعل قريب = ٣٠ ثانية،
+    // سكون نظيف = ١٠ دقايق. الشغل المعلّق فعلًا ما يتأخرش أبدًا (الطابور المليان بيفضح الإيقاع السريع).
+    if (!netLeader()) return Promise.resolve(back);
+    const healCap = (uploadsPendingCount() > 0 || (Date.now() - lastUserActivityAt) < USER_ACTIVE_MS) ? HEAL_MS : HEAL_IDLE_MS;
+    if (!force && Date.now() - lastHealAt < healCap) return Promise.resolve(back);
     lastHealAt = Date.now();
     return rowPushersReconcile().then(function (r) { try { syncPullInvoices(false); } catch(e){} return back + (Number(r) || 0); }, function () { return back; });
   }
@@ -2997,6 +3160,16 @@
     ALL_ROW_PUSHERS.forEach(function (p) {
       try { n += (p.state.dirty ? p.state.dirty.size : 0) + (p.state.removed ? p.state.removed.size : 0); } catch (e) { }
     });
+    /* 🛡 cand3b: العدّ يشمل طابور القرص — «اترفعت ✅» ممنوع تتقال ولو سطر واحد لسه في
+       الأوتبوكس (فشل الشبكة ممكن يفضّي dirty قبل ما الصف يوصل فعلًا). */
+    try {
+      const org = (window.DATA && DATA.orgId) ? (DATA.orgId() || "") : "";
+      const ob = org ? JSON.parse(localStorage.getItem("mizan_outbox_v1:" + org) || "{}") : {};
+      Object.keys(ob).forEach(function (t) {
+        const e = ob[t] || {};
+        n += (Array.isArray(e.i) ? e.i.length : 0) + (Array.isArray(e.r) ? e.r.length : 0);
+      });
+    } catch (e) { }
     return n;
   }
   /* 🧱 بناء 243: تشخيص **قراءة فقط** — «الـN تعديل دول في أنهي جدول بالظبط؟».
@@ -3484,6 +3657,36 @@ function saveSettings() {
     localStorage.setItem(LS_ACTIVITY, JSON.stringify(activity));
   }
 
+  /* 🛡 L3 — تسجيل النشاط على دفعات: طابور محلي بيتفلّش كل ٥ دقايق أو عند ٢٠ إجراء أو عند القفل،
+     بـ RPC واحدة للدفعة (mizan_log_activity_batch). لو دالة الدفعة مش على السيرفر لسه ⇒ إرسال فردي
+     (نفس السلوك القديم — مفيش فقد). الطابور متسقف ٢٠٠ (الأقدم يتساقط، زي السجل المحلي ٥٠٠). */
+  const AUDIT_FLUSH_MS = 300000;
+  const AUDIT_FLUSH_COUNT = 20;
+  const AUDIT_QUEUE_CAP = 200;
+  let auditQueue = [];
+  let auditFlushTimer = null;
+  function auditEnqueue(action, desc) {
+    auditQueue.push({ a: String(action || ""), d: String(desc || "") });
+    if (auditQueue.length > AUDIT_QUEUE_CAP) auditQueue.splice(0, auditQueue.length - AUDIT_QUEUE_CAP);
+    if (auditQueue.length >= AUDIT_FLUSH_COUNT) { auditFlushNow(); return; }
+    if (!auditFlushTimer) auditFlushTimer = setInterval(auditFlushNow, AUDIT_FLUSH_MS);
+  }
+  function auditFlushNow() {
+    if (!auditQueue.length || !window.DATA || !DATA.isOnline || !DATA.isOnline()) return Promise.resolve(true);
+    const batch = auditQueue.splice(0, auditQueue.length);
+    if (batch.length === 1 || !DATA.logActivityBatch) {
+      batch.forEach(function (e) { try { DATA.logActivity(e.a, e.d); } catch (e2) { } });
+      return Promise.resolve(true);
+    }
+    return DATA.logActivityBatch(batch).then(function (ok) {
+      // fallback: دالة الدفعة مش متطبقة على السيرفر بعد ⇒ نفس السلوك القديم (فردي)
+      if (!ok) batch.forEach(function (e) { try { DATA.logActivity(e.a, e.d); } catch (e2) { } });
+    }).catch(function () {
+      batch.forEach(function (e) { try { DATA.logActivity(e.a, e.d); } catch (e2) { } });
+    });
+  }
+  window.addEventListener("pagehide", function () { try { auditFlushNow(); } catch (e) { } });
+
   function addActivity(action, desc) {
     const d = new Date();
     const p = (x) => String(x).padStart(2, "0");
@@ -3511,7 +3714,7 @@ function saveSettings() {
       dashActAt = 0; // اسمح بإعادة سحب أحدث نسخة في الرسمة الجاية
     } catch (e) { }
     try {
-      if (window.DATA && DATA.logActivity) DATA.logActivity(action, desc);
+      auditEnqueue(action, desc);   // L3: دفعات — مش RPC لكل إجراء
     } catch (e) { /* السجل المحلي كفاية لو السحابة مش متاحة */ }
   }
   // اسم صاحب الحساب الحالي لعرضه في سجل الإجراءات (الاسم الكامل ثم اليوزر ثم البريد).
@@ -13354,7 +13557,9 @@ function saveSettings() {
        ما بيتدهسش من السحابة؛ والسحب الفاشل (null) ما بيمسحش حاجة.
      • الأصناف/أسطر القيود/الرصيد الافتتاحي اللي السحابة مش بترجّعهم بيُحفظوا من المحلي.
      • بعد الدمج: إعادة تأسيس بصمة الطوابير (rebase) — عشان ما يترفعش «صدى» رجع من السحابة. */
-  const FULL_PULL_MS = 300000;
+  const FULL_PULL_MS = 900000;      // 🛡 L1: السحب الكامل كل ١٥ دقيقة (كان ٥) — السحب المتكرر نافذة ٤٨ ساعة
+  const PULL_WINDOW_MS = 48 * 3600 * 1000;
+  function PULL_WINDOW_OPTS() { return { from: new Date(Date.now() - PULL_WINDOW_MS).toISOString() }; }
   let lastFullPullAt = 0;
   let syncPullBusy = false;
   let syncPullAgain = false;
@@ -13679,7 +13884,7 @@ function saveSettings() {
         return t.name === "sales" || t.name === "purchases";
       });
     return Promise.all(tables.map(function (t) {
-      return Promise.resolve().then(function () { return window.CLOUD.pullLazyTable(t.name); })
+      return Promise.resolve().then(function () { return window.CLOUD.pullLazyTable(t.name, full ? null : PULL_WINDOW_OPTS()); })
         .then(function (rows) { return { t: t, rows: rows }; })
         .catch(function () { return { t: t, rows: null }; });
     })).then(function (res) {
@@ -27621,6 +27826,10 @@ id: nextVoucherId(),
     });
     // 🧭 بناء 212: تاب واحد بس يقود نداءات المتابعة (اشتراك/حضور/لوحة المالك)
     netLeaderInit();
+    // 🛡 إيقاع الشفاء المتكيف (L2): آخر تفاعل بيحدد إذا كانت المصالحة كل ٣٠ ثانية ولا كل ١٠ دقايق
+    ["pointerdown", "keydown"].forEach(function (ev) {
+      document.addEventListener(ev, function () { lastUserActivityAt = Date.now(); }, { passive: true });
+    });
     bindStatusButtons();
     updatePosTaxUI();
     tickClock();
@@ -28684,11 +28893,10 @@ id: nextVoucherId(),
     try {
       if (window.DATA && window.DATA.setSessionLostHandler) {
         window.DATA.setSessionLostHandler(function () {
-          try { toast("هذا الحساب اتفتح على جهاز اخر — البرنامج هيقفل هنا.", "error"); } catch (e) { }
-          setTimeout(function () {
-            var out = (window.DATA && window.DATA.logout) ? window.DATA.logout() : Promise.resolve();
-            out.catch(function () { }).then(function () { try { location.reload(); } catch (e) { } });
-          }, 2500);
+          /* 🛡 نفس نمط «تاب واحد» عبر الأجهزة: الجهاز الخسران بيعمل الفلاش الإلزامي
+             (شاشة «جارى رفع البيانات...») وبعدين شاشة الحجب — بدل خروج+ريلود بلا فلاش.
+             الطابور على القرص هو الضمانة؛ والفلاش بيخلي التسليم نضيف. */
+          enterTabBlockedMode({ crossDevice: true });
         });
       }
     } catch (e) { }
@@ -32849,6 +33057,9 @@ const pwEye = document.getElementById("btnShowPass");
     loadFromLocalDisk();
     if (window.DATA && window.DATA.init) window.DATA.init();
     setupAdmin();
+    // 🛡 تاب واحد بس: القيادة بتتاخد من أول الإقلاع — التاب التاني يتحجب قبل أي نداء شبكة أو دخول تلقائي
+    netLeaderInit();
+    if (!netLeader()) { enterTabBlockedMode(); return; }
     const online = window.DATA && window.DATA.isOnline() && window.CLOUD;
     if (online) {
       A.online = true;

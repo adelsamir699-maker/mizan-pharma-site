@@ -561,6 +561,30 @@
     return loop();
   }
 
+  // 🛡 L1: سحب أسطر بمعرّفات الأب (in) — للسحب النافذي: أسطر فواتير النافذة بس مش الجدول كله
+  function loadLazyIn(table, col, values) {
+    var out = [];
+    var vals = (values || []).filter(function (v) { return v != null; });
+    var CHUNK = 200;   // حد آمن لطول الـURL في PostgREST
+    function oneChunk(start) {
+      if (start >= vals.length) return out;
+      var part = vals.slice(start, start + CHUNK);
+      var rangeStart = 0;
+      function page() {
+        return sb.from(table).select("*").in(col, part)
+          .range(rangeStart, rangeStart + PAGE_SIZE - 1).then(function (res) {
+            if (res.error) throw res.error;
+            var data = res.data || [];
+            out = out.concat(data);
+            if (data.length === PAGE_SIZE) { rangeStart += PAGE_SIZE; return page(); }
+            return oneChunk(start + CHUNK);
+          });
+      }
+      return page();
+    }
+    return oneChunk(0);
+  }
+
   // ---------- الحفظ الموفر (السطر الفردي) ----------
   function saveRow(table, row) {
     if (!row.id) row.id = crypto.randomUUID();
@@ -1118,6 +1142,15 @@ function changeMyPassword(oldPass, newPass) {
       return p;
     } catch (e) { return Promise.resolve(false); }
   }
+  // 🛡 L3: تسجيل النشاط دفعة واحدة (RPC واحدة لكل مجموعة) — بترجع false لو الدالة مش موجودة على السيرفر
+  function logActivityBatch(entries) {
+    if (!isOnline()) return Promise.resolve(false);
+    try {
+      return sb.rpc("mizan_log_activity_batch", { p_entries: entries })
+        .then(function (r) { if (r.error) throw r.error; return true; })
+        .catch(function () { return false; });
+    } catch (e) { return Promise.resolve(false); }
+  }
   // allOrgs=true ⇒ كل الشركات (للسوبرأدمن في شاشة التدقيق فقط، وباسم الشركة مع كل سطر).
   // الافتراضي = شركة الحساب النشطة بفلترة `org_id` صريحة (حاجز إضافي فوق RLS) ⇒
   // باقي الشركات كل واحدة تشوف سجل شركتها بس (مفيش خلط).
@@ -1176,6 +1209,7 @@ function changeMyPassword(oldPass, newPass) {
     countRows: countRows,
     eagerCache: eagerCache,
     loadLazy: loadLazy,
+    loadLazyIn: loadLazyIn,
     saveRow: saveRow,
     saveRows: saveRows,
     remove: remove,
@@ -1234,6 +1268,7 @@ function changeMyPassword(oldPass, newPass) {
     clientExport: clientExport,
     clientRestore: clientRestore,
     logActivity: logActivity,
+    logActivityBatch: logActivityBatch,
     listActivity: listActivity,
     adminSettLoad: adminSettLoad,
     adminSettSave: adminSettSave,

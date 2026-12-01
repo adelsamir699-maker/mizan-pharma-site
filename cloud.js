@@ -2145,10 +2145,11 @@
   }
 
   // 📥 بناء 243: سحب جدول كسول (فواتير/حركات) بأسطره التابعة لدمجه فوراً دون إعادة تشغيل
-  function pullLazyTable(name) {
+  function pullLazyTable(name, opts) {
     var meta = META[name];
     if (!meta || !DATA.isOnline() || !DATA.client() || !DATA.loadLazy) return Promise.resolve(null);
-    return DATA.loadLazy(name).then(function (rows) {
+    // 🛡 L1: opts.from (نافذة زمنية) ⇒ الفواتير القديمة بره النافذة ما بتتسحبش — الكامل عند full pull
+    return DATA.loadLazy(name, opts || undefined).then(function (rows) {
       rememberIds(name, rows);
       // 🧱 بناء 286: سحب الخزينة لازم يمرّ على نفس منقي التكرار بتاع الدخول،
       // وإلا «تحديث من السحابة» يرجّع ٣ إنستا في نفس الجلسة بعد ما اتصلحوا.
@@ -2160,7 +2161,15 @@
       var itemsTable = meta.itemsTable;
       var parentField = meta.itemsParentField || PARENT_OF[itemsTable];
       if (!parentField) return mapped;
-      return DATA.loadLazy(itemsTable).then(function (itemRows) {
+      // 🛡 L1: سحب نافذي ⇒ أسطر فواتير النافذة بس (in على معرّفات الأب) مش جدول الأسطر كله
+      var itemsP = (opts && opts.from)
+        ? (function () {
+            var winIds = mapped.map(function (doc) { return (W.idMap[name] || {})[Number(doc.id)] || detUuid(name, doc.id); }).filter(Boolean);
+            if (!winIds.length) return Promise.resolve([]);
+            return DATA.loadLazyIn(itemsTable, parentField, winIds);
+          })()
+        : DATA.loadLazy(itemsTable);
+      return itemsP.then(function (itemRows) {
         rememberIds(itemsTable, itemRows);
         var byParent = {};
         (itemRows || []).forEach(function (ir) {
