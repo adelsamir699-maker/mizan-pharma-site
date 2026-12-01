@@ -1138,13 +1138,16 @@
   }
   function existingJournalRef(client, row) {
     if (!row || !row.ref_id) return Promise.resolve(null);
-    return orgScoped(client.from("journal_entries"))
-      .select("id, local_id, ref_id")
-      .eq("ref_id", row.ref_id)
-      .order("local_id", { ascending: true })
-      .limit(1)
-      .then(function (r) { return (r && r.data && r.data[0]) || null; })
-      .catch(function () { return null; });
+    /* E7 fix (ported): orgScoped takes the builder returned by select(), not the one from from().
+       The old order threw a TypeError before any read, so the dup handler never ran and the push wedged. */
+    try {
+      return orgScoped(client.from("journal_entries").select("id, local_id, ref_id"))
+        .eq("ref_id", row.ref_id)
+        .order("local_id", { ascending: true })
+        .limit(1)
+        .then(function (r) { return (r && r.data && r.data[0]) || null; })
+        .catch(function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
   }
 
   function upsertRowsSmart(client, table, rows) {
@@ -1229,7 +1232,12 @@
               "اتخطى رفع قيد مكرر: ref_id «" + dupRow.ref_id + "»، local_id " + dupRow.local_id +
               " — موجود فعلًا بـ local_id " + old.local_id + " (احتفظنا بالأقدم).");
           } catch (ae) { }
-          return [{ id: old.id, local_id: dupRow.local_id }];
+          /* FIX (no-merge): do NOT return {id: old.id, local_id: dup} as "saved". The caller stores it in idMap,
+             and pushSubsetItems then uploads the dup row's lines under the OLDER entry (entry_id = old.id),
+             which appends copies of the lines to the existing cloud row. Skip means skip: no idMap binding, no lines. */
+          W.jrnDupSkip = W.jrnDupSkip || {};
+          W.jrnDupSkip[Number(dupRow.local_id)] = Number(old.local_id) || 1;
+          return [];
         });
       }
       if (rows.length <= 1) {
@@ -1776,7 +1784,10 @@
       }
       return chain.then(function () {
         rememberIds(name, rows);
-        rows.forEach(function (r) { if (cloudId[Number(r.local_id)] == null) cloudId[Number(r.local_id)] = r.id; });
+        rows.forEach(function (r) {
+          if (name === "journal_entries" && W.jrnDupSkip && W.jrnDupSkip[Number(r.local_id)]) return; // skipped dup: never upload its lines
+          if (cloudId[Number(r.local_id)] == null) cloudId[Number(r.local_id)] = r.id;
+        });
         return syncItems(name, meta, cloudId);
       }).then(function (itemsSynced) {
         if (!failed && itemsSynced !== false) {

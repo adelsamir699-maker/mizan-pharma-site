@@ -1102,12 +1102,20 @@ function changeMyPassword(oldPass, newPass) {
   // تُقرأ من هوية الحساب جوه القاعدة (بلا أي org_id من العميل)، والقراءة من
   // `audit_logs` عبر RLS (نفس الشركة). failsafe: لو الحاجة ناقصة على السحابة
   // بترجع false/[] بلا ما توقف التطبيق (السجل المحلي يفضل شغّال).
+  /* b28: the cloud function computes local_id = max+1 with no lock, so two calls in the same tick get the same id
+     and the second is rejected (uq_audit_orglocal). Calls from one device now run one after another. */
+  var logActivityChain = Promise.resolve();
   function logActivity(action, detail) {
     if (!isOnline()) return Promise.resolve(false);
     try {
-      return sb.rpc("mizan_log_activity", { p_action: action, p_detail: detail || null })
-        .then(function (r) { if (r.error) throw r.error; return true; })
-        .catch(function () { return false; });
+      var run = function () {
+        return sb.rpc("mizan_log_activity", { p_action: action, p_detail: detail || null })
+          .then(function (r) { if (r.error) throw r.error; return true; })
+          .catch(function () { return false; });
+      };
+      var p = logActivityChain.then(run, run);
+      logActivityChain = p;
+      return p;
     } catch (e) { return Promise.resolve(false); }
   }
   // allOrgs=true ⇒ كل الشركات (للسوبرأدمن في شاشة التدقيق فقط، وباسم الشركة مع كل سطر).

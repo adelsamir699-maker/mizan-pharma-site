@@ -350,7 +350,10 @@
       var x = d.products[String(p.id)] || { meta: {}, batches: [] };
       x.batches = Array.isArray(x.batches) ? x.batches : [];
       var alloc = consumeBatches(x.batches, it.qty, wh);
-      var short = alloc.ok ? 0 : num(num(it.qty) - alloc.taken);
+      /* build-27: a product with NO batch records has nothing to reconcile against. Before this, the whole quantity counted as
+         "short" and the add-back below cancelled the sale's stock deduction (stock never went down on sale, but a return
+         still added). Only a product that HAS batch records keeps stock equal to its batches. */
+      var short = (alloc.ok || x.batches.length === 0) ? 0 : num(num(it.qty) - alloc.taken);
       // الفاتورة بيتخصم رصيدها قبل استدعاء الهوك — لو الدفعات ما كفتش، نرجّع الفرق عشان
       // الرصيد يفضل مطابق لمجموع الدفعات، ونعلّم الصرف إنه محتاج مراجعة.
       if (short > 0 && A && typeof A.addStockAt === "function") {

@@ -643,7 +643,7 @@
       openingBaseline = null;
       // خريطة معرّفات السحابة بتاعت الشركة السابقة لو فضلت ممكن تُنسب سطر جديد
       // لـ uuid قديم من شركة تانية — تفضى معاهم.
-      if (window.MIZAN_STATE) window.MIZAN_STATE.idMap = {};
+      if (window.MIZAN_STATE) window.MIZAN_STATE.idMap = {}; if (window.MIZAN_STATE) window.MIZAN_STATE.jrnPulledKey = null;
       mirror();
       productsSyncInit();
       accountsSyncInit();
@@ -10029,7 +10029,7 @@ function saveSettings() {
       if (did) {
         let h = 5381;
         for (let i = 0; i < did.length; i++) { h = (((h << 5) + h) + did.charCodeAt(i)) >>> 0; }
-        return CH[h % 36] + CH[(h >> 5) % 36];
+        return CH[h % 36] + CH[(h >>> 5) % 36];
       }
     } catch (e) { }
     /* اضمان: deviceId() غير متاح ⇒ بصمة محلية ثابتة تُصنع مرة واحدة على الجهاز نفسه */
@@ -13697,6 +13697,7 @@ function saveSettings() {
           window.MIZAN_STATE.loadedTables = window.MIZAN_STATE.loadedTables || {};
           window.MIZAN_STATE.loadedTables[t.name] = true;
           if (t.name === "journal_entries") window.MIZAN_STATE.loadedTables["journal_lines"] = true;
+          if (t.name === "journal_entries") window.MIZAN_STATE.jrnPulledKey = syncedKey();   // build-27 v3: first pull of this org's journal has settled
         } catch (e) { }
       });
       if (full) lastFullPullAt = Date.now();
@@ -15337,7 +15338,22 @@ id: nextVoucherId(),
     // 🆕 بناء 149 (سطر ٣): المرتجع يترحّل بقيد عكسي — نفس أطراف فاتورته ونسبة ضريبتها بالحرف
     postReturnJournal(isSales ? "sale" : "purchase", rec, inv, tr);
     // 🔧 بناء 259 (بند #16): مرتجع البيع يرجّع تكلفة البضاعة للمخزون (عكس قيد التكلفة)
-    if (isSales) { try { postCogsReturnJournal(rec); } catch (e) { } }
+    if (isSales) {
+      /* E9d: تشخيص مرئي — قبل كده أي فشل هنا كان بيتبلع بصمت. */
+      try {
+        const __cj = postCogsReturnJournal(rec);
+        if (!__cj) {
+          const __why = { key: cogsReturnKeyOf(rec && rec.id), exists: !!cogsJrnOf(cogsReturnKeyOf(rec && rec.id)), amt: cogsReturnAmountOf(rec),
+            retItemCosts: (rec.items || []).map((x) => x && x.costTotal), invItemCosts: ((inv && inv.items) || []).map((x) => x && [x.id, x.productId, x.qty, x.costTotal]),
+            costAcc: !!cogsAcc(), stockAcc: !!stockAcc() };
+          try { console.warn("COGS-RET null", JSON.stringify(__why)); } catch (e2) { }
+          try { addActivity("تكلفة مرتجع", "ما اترحّلش عكس التكلفة للمرتجع " + String(rec.returnNumber || rec.id) + " — " + JSON.stringify(__why)); } catch (e3) { }
+        }
+      } catch (e) {
+        try { console.warn("COGS-RET threw", String(e && e.stack || e)); } catch (e2) { }
+        try { addActivity("تكلفة مرتجع", "فشل ترحيل عكس التكلفة: " + String(e && e.message || e)); } catch (e3) { }
+      }
+    }
     // 🆕 بناء 208: مرتجع المشتريات بيخرّج كمية من المخزن ⇒ بتنقص من كمية ما قبل آخر شراء
     if (!isSales) consumeAvgForItems(items);
 
@@ -20492,7 +20508,19 @@ id: nextVoucherId(),
   function accountCurrent(a) {
     return round2(accountOpening(a) + accountJournalNet(a));
   }
+  /* b28 guard: after a cleared-state login the in-memory journal can be far shorter than what this org already has on the cloud
+     (measured: 31 synced rows, 1-3 in memory). Recomputing every stored balance from that short array overwrote the cloud balances.
+     While online and the array holds under half of the synced journal rows, keep the stored balances as they are. */
+  function jrnArrayLooksShort() {
+    try {
+      if (!A.online) return false;
+      const sy = syncedAll();
+      const n = sy && Array.isArray(sy.journal_entries) ? sy.journal_entries.length : 0;
+      return n > 0 && (journalEntries || []).length < n / 2;
+    } catch (e) { return false; }
+  }
   function recomputeAccountBalances() {
+    if (jrnArrayLooksShort()) return;
     (accounts || []).forEach((a) => { if (a) a.balance = accountCurrent(a); });
   }
   // مصدر واحد للربح: الدليل + القيود. المستخدم في اللوحة والميزانية والميزان.
@@ -20528,6 +20556,7 @@ id: nextVoucherId(),
      تحذير ظاهر فقط — ما فيش أي تعديل صامت للبيانات ولا للافتتاحي. */
   function auditLedgerBalanceWarnings() {
     if (!Array.isArray(accounts) || !Array.isArray(journalEntries)) return;
+    if (jrnArrayLooksShort()) return;   // b28: array is short, not the stored balances; comparing would only warn falsely
     const bad = [];
     (accounts || []).forEach(function (a) {
       if (!a || a.id == null || a.balance == null) return;
@@ -21803,6 +21832,14 @@ id: nextVoucherId(),
     if (srcQty > 0 && src && src.costTotal != null && Number.isFinite(srcCost)) {
       return round2(srcCost * q / srcQty);
     }
+    /* E9c: لقطة التكلفة على سطر الفاتورة ضاعت (null) رغم إن قيد التكلفة CG اتسجّل وقت البيع.
+       القيد هو الحقيقة المسجّلة، فنرجع له — بس لما الفاتورة سطر واحد (التقسيم بالكمية وقتها دقيق، مش تخمين).
+       فاتورة متعددة السطور ما بنقسّمش قيدها: بنرجع صفر ومعاه تنبيه ظاهر في سجل النشاط (E9d). */
+    if (srcQty > 0 && src && src.costTotal == null && (inv.items || []).length === 1) {
+      const cg = cogsJrnOf(cogsKeyOf(inv));
+      const cgAmt = cg ? Number(cg.debit) : 0;
+      if (cgAmt > 0 && Number.isFinite(cgAmt)) return round2(cgAmt * q / srcQty);
+    }
     return 0;   // مفيش لقطة تكلفة ⇒ ما بنخمّنش (نفس قاعدة الفاتورة)
   }
   function cogsReturnAmountOf(rec) {
@@ -22940,6 +22977,20 @@ id: nextVoucherId(),
     if (!A.online || A.adopting || A.cleaning) return 0;
     if (!bigDataLoaded("journal_entries")) return 0;
     if (!Array.isArray(journalEntries)) return 0;
+    /* build-27 guard: the in-memory journal can be momentarily empty after the pull while the loaded flag is
+       already true (measured on org 2: 22 rows, then 0, then the heal re-posted 12 entries and moved stored balances).
+       If this org already has journal rows recorded as synced but the array is empty now, the array is stale,
+       not the journal: do not judge anything missing. A brand-new device has no synced record, so it still heals. */
+    try {
+      const jsyn = syncedAll();
+      if (journalEntries.length === 0 && jsyn && Array.isArray(jsyn.journal_entries) && jsyn.journal_entries.length > 0) return 0;
+    } catch (e) { }
+    /* build-27 v3: heal-before-pull. On a cleared device the heal can run (adoptCloud tail) while the journal is still 0 rows and
+       nothing is recorded as synced yet. Judge nothing missing until this session has completed a pull of journal_entries for this org. */
+    try {
+      const pk = syncedKey();
+      if (!pk || !window.MIZAN_STATE || window.MIZAN_STATE.jrnPulledKey !== pk) return 0;
+    } catch (e) { return 0; }
     ensureJrnStd();
     let posted = 0;
     /* 🛡 دفعة 317/dup: منع التكرار عبر اللقطات القديمة/الأجهزة التانية —
@@ -28800,7 +28851,7 @@ const pwEye = document.getElementById("btnShowPass");
     ssetData = null;
     lastOrgMembers = null;
     // خريطة معرّفات السحابة تخص الشركة السابقة → نفضيها
-    if (window.MIZAN_STATE) window.MIZAN_STATE.idMap = {};
+    if (window.MIZAN_STATE) window.MIZAN_STATE.idMap = {}; if (window.MIZAN_STATE) window.MIZAN_STATE.jrnPulledKey = null;
     // 🛡 نرجّع الجداول لحالة تجريبية نظيفة (مفيش بقايا بيانات شركة في الذاكرة)
     // مع منع أي رفع للسحابة أثناء التنظيف
     A.cleaning = true;
