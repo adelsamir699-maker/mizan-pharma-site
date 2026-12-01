@@ -1,0 +1,433 @@
+/* ===== ثيم «عصرى» (Light / Dark) — ملف إضافي، كل قاعدة فيه مقيّدة بـ html[data-theme="asri"].
+   ملف styles.css الأصلي (الكلاسيك) ما اتلمسش، والملف ده ما بيتحمّلش أصلًا إلا لو الثيم مفعّل.
+   مافيش أي قاعدة هنا بتغيّر محتوى أو أرقام أو منطق، لون وشكل وترتيب بس. ===== */
+html[data-theme="asri"] {
+  --primary-dark: #1B3A5C;
+  --sidebar-dark: #FFFFFF;
+  --sidebar-hover: #EAF2FB;
+  --sidebar-active: #1E6FB8;
+  --accent: #1E6FB8;
+  --success: #1FA36A;
+  --warning: #F0A020;
+  --danger: #E0483E;
+  --info: #3B8BD4;
+  --teal: #0F9D9A;
+  --bg: #EDF2F8;
+  --border: #DAE3EE;
+  --text-primary: #1F2D3D;
+  --text-secondary: #55657A;
+  --text-muted: #8A99AD;
+  --sel-bg: #E1EEFB;
+  --sel-fg: #175A96;
+  --asri-top: #1E6FB8;
+  --asri-card: #FFFFFF;
+  --asri-card-shadow: 0 1px 3px rgba(27, 58, 92, .08), 0 1px 2px rgba(27, 58, 92, .05);
+}
+html[data-theme="asri"] body,
+html[data-theme="asri"] button,
+html[data-theme="asri"] input,
+html[data-theme="asri"] select,
+html[data-theme="asri"] textarea { font-family: "Cairo", "Segoe UI", Tahoma, Arial, sans-serif; }
+
+/* الشريط العلوي: أزرق Daftra-style */
+html[data-theme="asri"] .app-header { background: var(--asri-top); color: #fff; padding: 8px 16px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+html[data-theme="asri"] .app-header .app-sub { color: rgba(255,255,255,.75); }
+html[data-theme="asri"] .app-header .db-status { color: #B9F5D4; }
+html[data-theme="asri"] .app-footer { background: #fff; color: var(--text-secondary); border-top: 1px solid var(--border); }
+
+/* بطاقات */
+html[data-theme="asri"] .kpi-card,
+html[data-theme="asri"] .data-panel,
+html[data-theme="asri"] .sett-box,
+html[data-theme="asri"] .panel { border-radius: 8px; box-shadow: var(--asri-card-shadow); border-color: var(--border); }
+html[data-theme="asri"] .view-header { border-bottom: 0; }
+html[data-theme="asri"] .view-title { color: var(--primary-dark); font-weight: 800; }
+html[data-theme="asri"] .btn { border-radius: 6px; }
+html[data-theme="asri"] .table-wrap { border-radius: 8px; border-color: var(--border); box-shadow: var(--asri-card-shadow); }
+html[data-theme="asri"] .dgv thead th { background: #F4F8FC; color: var(--primary-dark); }
+html[data-theme="asri"] .modal { border-radius: 10px; }
+html[data-theme="asri"] .tab-btn { border-radius: 6px; }
+
+/* ===== القائمة الجانبية على اليمين (كمبيوتر/لاب بس: فوق 860px) ===== */
+@media screen and (min-width: 861px) {
+  html[data-theme="asri"] body {
+    display: grid;
+    grid-template-columns: 268px minmax(0, 1fr); /* RTL: العمود الأول على اليمين */
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    height: 100vh; min-height: 0;
+  }
+  html[data-theme="asri"] .app-header { grid-column: 1 / -1; grid-row: 1; }
+  html[data-theme="asri"] #sidebar.topnav {
+    grid-column: 1; grid-row: 2;
+    display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch;
+    gap: 2px; padding: 10px 8px; width: auto; overflow-y: auto; overflow-x: hidden;
+    background: var(--sidebar-dark); border-inline-end: 1px solid var(--border); box-shadow: none;
+  }
+  html[data-theme="asri"] .app-body { grid-column: 2; grid-row: 2; min-height: 0; overflow: auto; }
+  html[data-theme="asri"] .app-footer { grid-column: 1 / -1; grid-row: 3; }
+  html[data-theme="asri"] #sidebar.topnav .nav-btn { display: flex; width: 100%; color: var(--text-primary); border-radius: 6px; padding: 9px 12px; white-space: normal; }
+  html[data-theme="asri"] #sidebar.topnav .nav-btn:hover { background: var(--sidebar-hover); }
+  html[data-theme="asri"] #sidebar.topnav .nav-btn.active { background: var(--sidebar-active); color: #fff; }
+  html[data-theme="asri"] #sidebar .sec { position: static; }
+  html[data-theme="asri"] #sidebar .sec-btn { display: flex; width: 100%; justify-content: space-between; color: var(--primary-dark); border-radius: 6px; padding: 10px 12px; }
+  html[data-theme="asri"] #sidebar .sec-btn:hover { background: var(--sidebar-hover); }
+  html[data-theme="asri"] #sidebar .sec.open .sec-btn { background: var(--sel-bg); color: var(--sel-fg); }
+  html[data-theme="asri"] #sidebar .sec.has-active .sec-btn { box-shadow: inset -3px 0 0 var(--sidebar-active); }
+  html[data-theme="asri"] #sidebar .drop {
+    position: static; display: none; min-width: 0; max-width: none; z-index: auto;
+    padding: 2px 6px 6px 0; margin-inline-start: 10px; background: transparent; border: 0; border-inline-start: 2px solid var(--border); border-radius: 0; box-shadow: none;
+  }
+  html[data-theme="asri"] #sidebar .sec.open .drop { display: flex; }
+  html[data-theme="asri"] #sidebar .drop .nav-btn { color: var(--text-primary); }
+  html[data-theme="asri"] #sidebar .drop .nav-btn:hover { background: var(--sidebar-hover); }
+  html[data-theme="asri"] #sidebar .drop .nav-btn.active { background: var(--sidebar-active); color: #fff; }
+  html[data-theme="asri"] #sidebar .nav-admin { display: flex; width: 100%; justify-content: flex-start; }
+}
+/* موبايل (≤860px): نفس سلوك الكلاسيك (زرار ☰ الأقسام بيفتح/يقفل)، لكن القائمة درج جانبي من اليمين */
+@media screen and (max-width: 860px) {
+  html[data-theme="asri"] .app-header { padding: 3px 8px; gap: 4px; min-height: 0; position: sticky; top: 0; z-index: 70; }
+  html[data-theme="asri"] .app-header .btn.small { padding: 4px 8px; font-size: 12px; line-height: 1.2; }
+  html[data-theme="asri"] .app-footer { display: none; }
+  html[data-theme="asri"] .app-header .header-left { flex-wrap: nowrap; width: 100%; justify-content: space-between; gap: 4px; }
+  html[data-theme="asri"] #userInfo, html[data-theme="asri"] #btnNetStatus { display: none; }
+  html[data-theme="asri"] .view-header { padding-top: 4px; padding-bottom: 4px; margin: 0 0 4px; gap: 4px; }
+  html[data-theme="asri"] #sidebar.topnav { background: var(--sidebar-dark); }
+  html[data-theme="asri"] #sidebar.topnav.nav-open {
+    position: fixed; top: 36px; bottom: 0; right: 0; width: min(84vw, 320px); z-index: 75;
+    display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 2px;
+    padding: 10px 8px; overflow-y: auto; box-shadow: -8px 0 28px rgba(0, 0, 0, .28);
+  }
+  html[data-theme="asri"] #sidebar .sec { position: static; }
+  html[data-theme="asri"] #sidebar .sec-btn,
+  html[data-theme="asri"] #sidebar .nav-btn { color: var(--text-primary); display: flex; width: 100%; justify-content: space-between; border-radius: 6px; }
+  html[data-theme="asri"] #sidebar .sec.open .sec-btn { background: var(--sel-bg); color: var(--sel-fg); }
+  html[data-theme="asri"] #sidebar .drop { position: static; min-width: 0; max-width: none; box-shadow: none; background: transparent; border: 0; border-inline-start: 2px solid var(--border); border-radius: 0; margin-inline-start: 10px; padding: 2px 6px 6px 0; }
+  html[data-theme="asri"] #sidebar .drop .nav-btn { color: var(--text-primary); justify-content: flex-start; }
+  html[data-theme="asri"] #sidebar .nav-btn.active { background: var(--sidebar-active); color: #fff; }
+  html[data-theme="asri"] .kpi-card, html[data-theme="asri"] .data-panel { border-radius: 8px; }
+  html[data-theme="asri"] .app-footer { font-size: 11px; }
+}
+@media print { html[data-theme="asri"] .app-header, html[data-theme="asri"] #sidebar { display: none !important; } }
+
+/* ===== قوالب طباعة الفاتورة (اختيار من «إعدادات مؤسستك»). «الحالي» = بدون data-tpl = بدون أي قاعدة هنا ===== */
+@media print {
+  #invoicePage[data-tpl="compact"] { color: #000; }
+  #invoicePage[data-tpl="compact"] .inv-org-name { color: #000; }
+  #invoicePage[data-tpl="compact"] .inv-head { border-bottom: 2px solid #000; }
+  #invoicePage[data-tpl="compact"] .inv-table th { background: #fff !important; color: #000 !important; border: 1px solid #000 !important; }
+  #invoicePage[data-tpl="compact"] .inv-table td { border-color: #777 !important; background: #fff !important; }
+  #invoicePage[data-tpl="compact"] .inv-party, #invoicePage[data-tpl="compact"] .inv-totals { border-color: #000 !important; border-radius: 0 !important; }
+  #invoicePage[data-tpl="modern"] .inv-head { background: #1E6FB8 !important; color: #fff !important; padding: 12px 14px; border-radius: 8px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #invoicePage[data-tpl="modern"] .inv-head .inv-org-name,
+  #invoicePage[data-tpl="modern"] .inv-head .inv-org-line,
+  #invoicePage[data-tpl="modern"] .inv-head .inv-doctype,
+  #invoicePage[data-tpl="modern"] .inv-head .inv-meta-row span,
+  #invoicePage[data-tpl="modern"] .inv-head .inv-meta-row b { color: #fff !important; }
+  #invoicePage[data-tpl="modern"] .inv-table th { background: #1E6FB8 !important; border-color: #1E6FB8 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #invoicePage[data-tpl="modern"] .inv-table tr:nth-child(even) td { background: #EFF5FB !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #invoicePage[data-tpl="modern"] .inv-party { border-color: #B9CFE6 !important; background: #F6FAFE !important; }
+  #invoicePage[data-tpl="modern"] .inv-totals { border-color: #1E6FB8 !important; }
+}
+
+/* ===== Dark: متغيّرات وإصلاحات يدوية (الباقي في الجزء المولَّد آليًا) ===== */
+@media screen {
+html[data-theme="asri"][data-variant="dark"] {
+  color-scheme: dark;
+  --primary-dark: #D6E4F3;
+  --sidebar-dark: #0F1822;
+  --sidebar-hover: #1B2836;
+  --sidebar-active: #2B7BC6;
+  --accent: #2F80D0;
+  --success: #1FA36A;
+  --warning: #E6A020;
+  --danger: #E0584E;
+  --info: #3B8BD4;
+  --teal: #12A3A0;
+  --bg: #0B1219;
+  --border: #26323F;
+  --text-primary: #E5ECF4;
+  --text-secondary: #A5B5C8;
+  --text-muted: #76899E;
+  --sel-bg: #17304A;
+  --sel-fg: #A9D1FF;
+  --asri-top: #12263B;
+  --asri-card: #121C27;
+  --asri-card-shadow: 0 1px 3px rgba(0,0,0,.5);
+  --inv-bg: #10161E;
+}
+html[data-theme="asri"][data-variant="dark"] body { background: var(--bg); color: var(--text-primary); }
+html[data-theme="asri"][data-variant="dark"] .app-header { background: #12263B; border-bottom: 1px solid #1D3855; }
+html[data-theme="asri"][data-variant="dark"] .app-footer { background: #0F1822; border-top: 1px solid var(--border); color: var(--text-secondary); }
+html[data-theme="asri"][data-variant="dark"] .btn.dark { background: #2A3F57; color: #fff; }
+html[data-theme="asri"][data-variant="dark"] .tab-btn.active { background: #2B7BC6; color: #fff; }
+html[data-theme="asri"][data-variant="dark"] .tab-btn { background: #131C26; color: var(--text-secondary); border-color: var(--border); }
+html[data-theme="asri"][data-variant="dark"] .dgv thead th { background: #17222E; color: var(--text-primary); }
+html[data-theme="asri"][data-variant="dark"] input,
+html[data-theme="asri"][data-variant="dark"] select,
+html[data-theme="asri"][data-variant="dark"] textarea { background: #0E1620; color: var(--text-primary); border-color: #2C3B4B; }
+html[data-theme="asri"][data-variant="dark"] input::placeholder { color: #6F8296; }
+html[data-theme="asri"][data-variant="dark"] .modal { background: #121C27; color: var(--text-primary); }
+html[data-theme="asri"][data-variant="dark"] .modal h3 { color: var(--text-primary); }
+html[data-theme="asri"][data-variant="dark"] .view-title,
+html[data-theme="asri"][data-variant="dark"] .panel-title { color: var(--text-primary); }
+html[data-theme="asri"][data-variant="dark"] #sidebar.topnav { border-inline-end: 1px solid var(--border); }
+html[data-theme="asri"][data-variant="dark"] #sidebar .sec-btn { color: var(--text-primary); }
+html[data-theme="asri"][data-variant="dark"] #sidebar .sec.open .sec-btn { background: #17304A; color: #A9D1FF; }
+}
+
+@media screen {
+/* ===== توليد آلي: نسخة Dark من ألوان styles.css (لون خلفية/نص/حدود فقط) ===== */
+html[data-theme="asri"][data-variant="dark"] .drop { background:#10161E !important; border:1px solid #314154 !important }
+html[data-theme="asri"][data-variant="dark"] .drop .nav-btn { color:#CED7ED !important }
+html[data-theme="asri"][data-variant="dark"] .drop .nav-btn:hover { background:#1A222C !important }
+html[data-theme="asri"][data-variant="dark"] .btn.gray:hover { background:#1A222C !important }
+html[data-theme="asri"][data-variant="dark"] .btn.light { background:#131C26 !important }
+html[data-theme="asri"][data-variant="dark"] .btn.light:hover { background:#1A222C !important }
+html[data-theme="asri"][data-variant="dark"] .kpi-card { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .data-panel { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .search-bar { background:#111A22 !important }
+html[data-theme="asri"][data-variant="dark"] .table-wrap { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .dgv { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .dgv tbody tr:nth-child(even) { background:#111A22 !important }
+html[data-theme="asri"][data-variant="dark"] .chk-st-collected { color:#87E1A9 !important }
+html[data-theme="asri"][data-variant="dark"] .chk-st-cancelled { color:#D65959 !important }
+html[data-theme="asri"][data-variant="dark"] #dgvChecks tbody tr.chk-row-pending { background:#121A25 !important }
+html[data-theme="asri"][data-variant="dark"] #dgvChecks tbody tr.chk-row-collected { background:#122618 !important }
+html[data-theme="asri"][data-variant="dark"] #dgvChecks tbody tr.chk-row-returned, html[data-theme="asri"][data-variant="dark"] #dgvChecks tbody tr.chk-row-cancelled { background:#241111 !important }
+html[data-theme="asri"][data-variant="dark"] .modal { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .form-grid input, html[data-theme="asri"][data-variant="dark"] .form-grid select { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .form-grid input:disabled { background:#131C26 !important }
+html[data-theme="asri"][data-variant="dark"] .act-info { background:#111A22 !important }
+html[data-theme="asri"][data-variant="dark"] .act-row4:hover { background:#1A222C !important }
+html[data-theme="asri"][data-variant="dark"] .stmt-head-mini { background:#111A22 !important }
+html[data-theme="asri"][data-variant="dark"] .acs-list { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] #mFixedAddEditBox .fx-over-warn { background:#292213 !important; color:#E3C28F !important }
+html[data-theme="asri"][data-variant="dark"] #mFixedAddEditBox input.input-bad { background:#241111 !important; color:#D47474 !important }
+html[data-theme="asri"][data-variant="dark"] #fxFNet { background:#131C26 !important }
+html[data-theme="asri"][data-variant="dark"] .filter-select { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .badge-active { background:#183225 !important; color:#99E6D0 !important }
+html[data-theme="asri"][data-variant="dark"] .badge-inactive { background:#2A1414 !important; color:#D65959 !important }
+html[data-theme="asri"][data-variant="dark"] .badge-discount { background:#352F19 !important; color:#DA9B6B !important }
+html[data-theme="asri"][data-variant="dark"] .badge-none { background:#131C26 !important }
+html[data-theme="asri"][data-variant="dark"] .stk-top select { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .fld-block select, html[data-theme="asri"][data-variant="dark"] .fld-block input { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .stk-grid-wrap { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .sc-acc select { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .sc-sheets { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .pos-fields { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .inv-total-box { background:#2A141B !important }
+html[data-theme="asri"][data-variant="dark"] .inv-total-box .t-label { color:#E8E8E8 !important }
+html[data-theme="asri"][data-variant="dark"] .inv-total-box .t-value { color:#F7F7F7 !important }
+html[data-theme="asri"][data-variant="dark"] .inv-total-box .t-cur { color:#E8E8E8 !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel { background:#122618 !important; border:1px solid #2D543B !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel-buy { background:#121A25 !important; border-color:#2C3C51 !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel-title { color:#A9E9C2 !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel-buy .pay-panel-title { color:#7A94DE !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel-cash { color:#87E1A9 !important; background:#152D1E !important; border:1px solid #2D543B !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel-cash b { color:#AAEAD8 !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel-buy .pay-panel-cash { background:#151F2D !important; border-color:#2C3C51 !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel-buy .pay-panel-cash b { color:#7A94DE !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel .pos-paid-label { color:#9AE6B7 !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel-buy .pos-paid-label { color:#5F7BD7 !important }
+html[data-theme="asri"][data-variant="dark"] .pay-cash-inp { background:#10161E !important; color:#AAEAD8 !important; border:1.5px solid #38684A !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel-buy .pay-cash-inp { color:#7A94DE !important; border-color:#33485F !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel .pay-line { background:#10161E !important; border-color:#2D543B !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel-buy .pay-line { border-color:#2C3C51 !important }
+html[data-theme="asri"][data-variant="dark"] .fld input, html[data-theme="asri"][data-variant="dark"] .fld select { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .stock-hint { background:#121A25 !important }
+html[data-theme="asri"][data-variant="dark"] .cell-input { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .strip-select { background:#121A25 !important }
+html[data-theme="asri"][data-variant="dark"] .pos-footer { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .inv-q-tots { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .tab-btn { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .bal-sub > td { border-top:1px dashed var(--border, #414141) !important }
+html[data-theme="asri"][data-variant="dark"] .bal-total > td { border-top:2px solid var(--border, #464646) !important }
+html[data-theme="asri"][data-variant="dark"] .sett-box { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] #viewSettings table.data-table th, html[data-theme="asri"][data-variant="dark"] #viewClientSettings table.data-table th { background:#131C26 !important; border-bottom:2px solid #324254 !important }
+html[data-theme="asri"][data-variant="dark"] #viewSettings table.data-table td, html[data-theme="asri"][data-variant="dark"] #viewClientSettings table.data-table td { border-bottom:1px solid #28364A !important }
+html[data-theme="asri"][data-variant="dark"] #viewSettings table.data-table tbody tr:hover, html[data-theme="asri"][data-variant="dark"] #viewClientSettings table.data-table tbody tr:hover { background:#111A22 !important }
+html[data-theme="asri"][data-variant="dark"] .pane-locked { background:repeating-linear-gradient(45deg, #221010, #221010 10px, #251212 10px, #251212 20px) !important }
+html[data-theme="asri"][data-variant="dark"] .tab-btn.locked { background:#121821 !important }
+html[data-theme="asri"][data-variant="dark"] .login-box { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .login-box h2 { color:#A4C9E8 !important }
+html[data-theme="asri"][data-variant="dark"] .ltab { border:1px solid #324254 !important; background:#131C26 !important; color:#B9B9CB !important }
+html[data-theme="asri"][data-variant="dark"] .login-box .filter-label { color:#B9B9CB !important }
+html[data-theme="asri"][data-variant="dark"] .login-msg.ok { color:#86E1AE !important }
+html[data-theme="asri"][data-variant="dark"] .inp { border:1px solid #324254 !important; background:#10161E !important; color:#C0CCDF !important }
+html[data-theme="asri"][data-variant="dark"] .inv-brand-name { color:#A4C9E8 !important }
+html[data-theme="asri"][data-variant="dark"] #viewAdmin table.data-table th { background:#131C26 !important; border-bottom:2px solid #324254 !important }
+html[data-theme="asri"][data-variant="dark"] #viewAdmin table.data-table td { border-bottom:1px solid #28364A !important }
+html[data-theme="asri"][data-variant="dark"] .badge-ok { color:#86E1AE !important }
+html[data-theme="asri"][data-variant="dark"] .badge-warn { color:#DA9B6B !important }
+html[data-theme="asri"][data-variant="dark"] .adm-alert.red { background:#241111 !important; color:#D65959 !important; border-color:#4D2A2A !important }
+html[data-theme="asri"][data-variant="dark"] .adm-alert.orange { background:#272312 !important; color:#DA9B6B !important; border-color:#625935 !important }
+html[data-theme="asri"][data-variant="dark"] .adm-alert.green { background:#122618 !important; color:#87E1A9 !important; border-color:#2D543B !important }
+html[data-theme="asri"][data-variant="dark"] .adm-search { border-bottom:1px dashed #314154 !important }
+html[data-theme="asri"][data-variant="dark"] .adm-search-field input { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .adm-search-field input:focus { outline:2px solid #33485F !important }
+html[data-theme="asri"][data-variant="dark"] .feat-line { background:#111A22 !important; border:1px solid #28364A !important }
+html[data-theme="asri"][data-variant="dark"] .modal-box { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] #loginScreen .ltab.active { color:#F6EFDC !important }
+html[data-theme="asri"][data-variant="dark"] #loginScreen .inp::placeholder { color:#90A399 !important }
+html[data-theme="asri"][data-variant="dark"] #loginScreen .btn.green.full { color:#F6EFDC !important }
+html[data-theme="asri"][data-variant="dark"] #adminSubs.subs-gold { background:linear-gradient(160deg,#232011 0%,#10161E 40%,#292413 100%) !important }
+html[data-theme="asri"][data-variant="dark"] #adminSubs.subs-gold > .panel-title { color:#DEC47B !important }
+html[data-theme="asri"][data-variant="dark"] #subsCfgStatus.ok { color:#87E1A9 !important }
+html[data-theme="asri"][data-variant="dark"] #subsCfgStatus.warn { color:#DA9B6B !important }
+html[data-theme="asri"][data-variant="dark"] #adminSubsPlans .kpi-card { background:linear-gradient(150deg,#211F10,#2C2715) !important }
+html[data-theme="asri"][data-variant="dark"] #adminSubsPlans .subs-plan-name { color:#DEC47B !important }
+html[data-theme="asri"][data-variant="dark"] #adminSubsPlans .cfg-price { color:#DEC47B !important; background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] #adminSubsPlans .subs-plan-cur { color:#DEC47B !important }
+html[data-theme="asri"][data-variant="dark"] #adminSubsPlans .subs-plan-note { color:#C7B264 !important }
+html[data-theme="asri"][data-variant="dark"] #adminSubsList thead th { background:linear-gradient(135deg,#38311A,#efdc9a) !important; color:#E6D39A !important }
+html[data-theme="asri"][data-variant="dark"] #adminSubsList .subs-plan { color:#E6D39A !important }
+html[data-theme="asri"][data-variant="dark"] #adminSubsList .subs-note { color:#C7B264 !important }
+html[data-theme="asri"][data-variant="dark"] #adminSubsList .subs-price { color:#DEC47B !important }
+html[data-theme="asri"][data-variant="dark"] #adminSubsList .subs-amt { color:#D3AE4F !important }
+html[data-theme="asri"][data-variant="dark"] #subsSearch { color:#E6D39A !important }
+html[data-theme="asri"][data-variant="dark"] #subsSearch::placeholder { color:#C7B264 !important }
+html[data-theme="asri"][data-variant="dark"] #subsSearchCount { color:#DEC47B !important }
+html[data-theme="asri"][data-variant="dark"] #mDocsBox .docs-folder { color:#91E3DA !important; background:#132722 !important; border:1px dashed #386860 !important }
+html[data-theme="asri"][data-variant="dark"] #mDocsBox .docs-wrap { border:1px solid #2B3847 !important }
+html[data-theme="asri"][data-variant="dark"] #mDocsBox .docs-table thead th { background:#172220 !important; color:#ABEAE2 !important; border-bottom:2px solid #314C46 !important }
+html[data-theme="asri"][data-variant="dark"] #mDocsBox .docs-table td { border-bottom:1px solid #273742 !important }
+html[data-theme="asri"][data-variant="dark"] #mDocsBox .docs-table tbody tr:nth-child(even) { background:#14201C !important }
+html[data-theme="asri"][data-variant="dark"] #mDocsBox .docs-table tbody tr:hover { background:#132722 !important }
+html[data-theme="asri"][data-variant="dark"] #mDocsBox .doc-ico { background:#172926 !important }
+html[data-theme="asri"][data-variant="dark"] #mDocsBox .docs-search { border:1.5px solid #30524B !important; background:#102121 !important }
+html[data-theme="asri"][data-variant="dark"] #mDocViewBox .docs-view { border:1px solid #2B3847 !important; background:#161F1C !important }
+html[data-theme="asri"][data-variant="dark"] #mDocViewBox .docs-view img { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] #mDocViewBox .docs-view iframe { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] #mDocViewBox .docs-no-preview { color:#A0ABB6 !important }
+html[data-theme="asri"][data-variant="dark"] .ret-tag { background:#352F19 !important; color:#DFA480 !important }
+html[data-theme="asri"][data-variant="dark"] .ret-tag-done { background:#152D1E !important; color:#9AE6B7 !important; border-color:#38684A !important }
+html[data-theme="asri"][data-variant="dark"] .ret-tab-btn { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] #mRetAddBox .ret-over-warn { background:#292213 !important; color:#E3C28F !important }
+html[data-theme="asri"][data-variant="dark"] #mRetAddBox #dgvRetItems tr.ret-over { background:#281513 !important }
+html[data-theme="asri"][data-variant="dark"] #mRetAddBox #dgvRetItems tr.ret-over td { color:#DC7487 !important }
+html[data-theme="asri"][data-variant="dark"] #mRetAddBox .ret-qty-inp.ret-over-inp { background:#231010 !important; color:#DC7487 !important }
+html[data-theme="asri"][data-variant="dark"] #mRetAddBox input[readonly] { background:#111A22 !important }
+html[data-theme="asri"][data-variant="dark"] #mRetAddBox .ret-settle { background:#111A22 !important }
+html[data-theme="asri"][data-variant="dark"] #mRetAddBox .ret-preset { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] #mRetAddBox .ret-preset.active { background:#142A1E !important }
+html[data-theme="asri"][data-variant="dark"] #mRetAddBox .ret-settle-side { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .invf-hint { color:#97A5B9 !important; background:#111A22 !important; border:1px dashed #314154 !important }
+html[data-theme="asri"][data-variant="dark"] .invf-chk { color:#A4C9E8 !important; background:#121C27 !important; border:1px solid #314154 !important }
+html[data-theme="asri"][data-variant="dark"] .login-expiry { background:#261D12 !important; border:1px solid #695239 !important }
+html[data-theme="asri"][data-variant="dark"] .login-expiry-text { color:#DD9077 !important }
+html[data-theme="asri"][data-variant="dark"] .att-present { background:#152D1E !important; color:#9AE6B7 !important }
+html[data-theme="asri"][data-variant="dark"] .att-absent { background:#2A1414 !important; color:#DC7171 !important }
+html[data-theme="asri"][data-variant="dark"] .att-late { background:#352F19 !important; color:#DFA480 !important }
+html[data-theme="asri"][data-variant="dark"] .att-mission { background:#151F2D !important; color:#5F7BD7 !important }
+html[data-theme="asri"][data-variant="dark"] .att-leave { background:#22162F !important; color:#A362D8 !important }
+html[data-theme="asri"][data-variant="dark"] .att-permit { background:#172F32 !important; color:#8FCFE3 !important }
+html[data-theme="asri"][data-variant="dark"] .att-holiday { background:#131C26 !important; color:#A9B7CB !important }
+html[data-theme="asri"][data-variant="dark"] .att-now { color:#81CBDF !important }
+html[data-theme="asri"][data-variant="dark"] .att-late-n { color:#DA9B6B !important }
+html[data-theme="asri"][data-variant="dark"] .att-early-n { color:#D65D7B !important }
+html[data-theme="asri"][data-variant="dark"] .bc-preview { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .bc-print-preview { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .bc-label { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .dgv tbody tr.scan-hit > td { background:#363419 !important }
+html[data-theme="asri"][data-variant="dark"] .scan-hint.ok { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .scan-hint.warn { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .scan-hint.info { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .scan-act { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .scan-drop { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .scan-drop .scan-act:hover { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .jrn-ctx { background:#10161E !important; border:1px solid var(--border, #314154) !important }
+html[data-theme="asri"][data-variant="dark"] .jrn-ctx-danger { color:#D65959 !important }
+html[data-theme="asri"][data-variant="dark"] .vat-col { border:1px solid var(--border, #314154) !important }
+html[data-theme="asri"][data-variant="dark"] .vat-tablewrap thead tr.vat-totals-row th { background:#121626 !important }
+html[data-theme="asri"][data-variant="dark"] .ledger-table tfoot .ledger-total td { background:#121626 !important }
+html[data-theme="asri"][data-variant="dark"] .ledger-table .ledger-tag { background:#151F2D !important }
+html[data-theme="asri"][data-variant="dark"] .ledger-recon.ok { color:#9AE6B7 !important; background:#152D1E !important }
+html[data-theme="asri"][data-variant="dark"] .ledger-recon.no { color:#DC7171 !important; background:#2A1414 !important }
+html[data-theme="asri"][data-variant="dark"] #mScanHelpBox .docs-folder { color:#91E3DA !important; background:#132722 !important; border:1px dashed #386860 !important }
+html[data-theme="asri"][data-variant="dark"] .pos-party-balance { color:#A9B7CB !important }
+html[data-theme="asri"][data-variant="dark"] .pos-party-balance.positive { color:#AAEAD8 !important }
+html[data-theme="asri"][data-variant="dark"] .pos-party-balance.negative { color:#D65959 !important }
+html[data-theme="asri"][data-variant="dark"] .pos-paid-label { color:#97A5B9 !important }
+html[data-theme="asri"][data-variant="dark"] .pay-line { background:#111A22 !important }
+html[data-theme="asri"][data-variant="dark"] .pos-sum-line { color:#C0CCDF !important }
+html[data-theme="asri"][data-variant="dark"] .pos-sum-line.pos-sum-pay { color:#93E4DE !important; background:#12271D !important; border:1px dashed #346057 !important }
+html[data-theme="asri"][data-variant="dark"] .amount-neg { color:#D65959 !important }
+html[data-theme="asri"][data-variant="dark"] .amount-pos { color:#AAEAD8 !important }
+html[data-theme="asri"][data-variant="dark"] .inv-sum-row b.amount-neg { color:#D65959 !important }
+html[data-theme="asri"][data-variant="dark"] .inv-sum-row b.amount-pos { color:#AAEAD8 !important }
+html[data-theme="asri"][data-variant="dark"] .shift-info { background:#111A22 !important }
+html[data-theme="asri"][data-variant="dark"] .shift-kv { color:#A9B7CB !important }
+html[data-theme="asri"][data-variant="dark"] .shift-kv b { color:#CED7ED !important }
+html[data-theme="asri"][data-variant="dark"] .shift-kv.strong b { color:#6EA5DB !important }
+html[data-theme="asri"][data-variant="dark"] .shift-denom { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] #shiftPrintPage .print-head h3 { color:#A9B7CB !important }
+html[data-theme="asri"][data-variant="dark"] #shiftPrintPage tr.tot td { background:#131C26 !important }
+html[data-theme="asri"][data-variant="dark"] #shiftPrintPage .print-foot { color:#97A5B9 !important }
+html[data-theme="asri"][data-variant="dark"] .van-banner { background:#14222B !important; color:#8EC5E3 !important }
+html[data-theme="asri"][data-variant="dark"] .van-info { background:#111A22 !important; color:#A9B7CB !important }
+html[data-theme="asri"][data-variant="dark"] .van-col-h { color:#CED7ED !important }
+html[data-theme="asri"][data-variant="dark"] .van-prod { background:#122618 !important; border:1px solid #38684A !important }
+html[data-theme="asri"][data-variant="dark"] .van-prod:hover { background:#152D1E !important }
+html[data-theme="asri"][data-variant="dark"] .van-prod .vp-name { color:#A9E9C2 !important }
+html[data-theme="asri"][data-variant="dark"] .van-prod .vp-meta { color:#C8E79F !important }
+html[data-theme="asri"][data-variant="dark"] .van-totals { color:#CED7ED !important }
+html[data-theme="asri"][data-variant="dark"] .van-rep-head p { color:#A9B7CB !important }
+html[data-theme="asri"][data-variant="dark"] .van-rep-sum { background:#111A22 !important }
+html[data-theme="asri"][data-variant="dark"] .van-rep-custs { background:#131C26 !important; color:#A9B7CB !important }
+html[data-theme="asri"][data-variant="dark"] .van-exp-row { background:#261D12 !important; border:1px solid #695239 !important }
+html[data-theme="asri"][data-variant="dark"] .van-exp-block { background:#261D12 !important }
+html[data-theme="asri"][data-variant="dark"] .van-load-pane { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .van-pane-head { background:#131C26 !important; color:#CED7ED !important }
+html[data-theme="asri"][data-variant="dark"] .van-load-wh .van-pane-head { background:#14222B !important; color:#8EC5E3 !important; border-bottom-color:#375867 !important }
+html[data-theme="asri"][data-variant="dark"] .van-load-car .van-pane-head { background:#152D1E !important; color:#A9E9C2 !important; border-bottom-color:#38684A !important }
+html[data-theme="asri"][data-variant="dark"] .van-pane-sub { color:#97A5B9 !important }
+html[data-theme="asri"][data-variant="dark"] .van-add-btn { background:#14222B !important; color:#8EC5E3 !important }
+html[data-theme="asri"][data-variant="dark"] .van-add-btn:hover { background:#1B2F3A !important }
+html[data-theme="asri"][data-variant="dark"] .van-del-btn { background:#241111 !important; color:#D65959 !important }
+html[data-theme="asri"][data-variant="dark"] .van-del-btn:hover { background:#2A1414 !important }
+html[data-theme="asri"][data-variant="dark"] .van-staged { color:#7DBCDE !important; background:#14222B !important }
+html[data-theme="asri"][data-variant="dark"] .van-load-sum { color:#A9B7CB !important; background:#111A22 !important }
+html[data-theme="asri"][data-variant="dark"] .van-load-sum b { color:#CED7ED !important }
+html[data-theme="asri"][data-variant="dark"] .fld-cust-pay { background:#10161E !important; border:1px solid #2D543B !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel-buy .fld-cust-pay { border-color:#2C3C51 !important }
+html[data-theme="asri"][data-variant="dark"] .fld-cust-pay label { color:#9AE6B7 !important }
+html[data-theme="asri"][data-variant="dark"] .pay-panel-buy .fld-cust-pay label { color:#5F7BD7 !important }
+html[data-theme="asri"][data-variant="dark"] .inv-dgv tbody td { color:#C4CEDE !important }
+html[data-theme="asri"][data-variant="dark"] .inv-dgv tbody tr:hover td, html[data-theme="asri"][data-variant="dark"] .inv-dgv tbody tr.selected td { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] #mVanSaleBox .van-sale-cols .dgv tbody tr:hover td, html[data-theme="asri"][data-variant="dark"] #mVanSaleBox .van-sale-cols .dgv tbody tr.selected td { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .inv-entry-row .fld > label { color:#A9B7CB !important }
+html[data-theme="asri"][data-variant="dark"] .inv-entry-row input, html[data-theme="asri"][data-variant="dark"] .inv-entry-row select { border:1px solid #314154 !important; background:#10161E !important; color:#CED7ED !important }
+html[data-theme="asri"][data-variant="dark"] #mCheckPartyWarnBox h3 { color:#D65959 !important }
+html[data-theme="asri"][data-variant="dark"] #mCheckPartyWarnBox p { color:#E8E8E8 !important }
+html[data-theme="asri"][data-variant="dark"] .stock-hint .sh-count b { color:#82A5E0 !important }
+html[data-theme="asri"][data-variant="dark"] .status-kv .status-row { border:1px solid var(--line, #28364A) !important; background:#111A22 !important }
+html[data-theme="asri"][data-variant="dark"] .status-kv .status-ok { color:#87E1A9 !important }
+html[data-theme="asri"][data-variant="dark"] .status-kv .status-bad { color:#D65959 !important }
+html[data-theme="asri"][data-variant="dark"] .neg-warn { background:#241111 !important; border:1.5px solid #5A3030 !important; color:#DC7171 !important }
+html[data-theme="asri"][data-variant="dark"] .neg-warn b { color:#E08282 !important }
+html[data-theme="asri"][data-variant="dark"] .funds-short-lead { color:#E8E8E8 !important }
+html[data-theme="asri"][data-variant="dark"] .funds-short-lead b { color:#D65959 !important }
+html[data-theme="asri"][data-variant="dark"] .funds-short-sub { color:#A9B7CB !important }
+html[data-theme="asri"][data-variant="dark"] .funds-short-list { color:#CED7ED !important }
+html[data-theme="asri"][data-variant="dark"] .funds-short-total { color:#CED7ED !important }
+html[data-theme="asri"][data-variant="dark"] .funds-short-actions-note { color:#97A5B9 !important }
+html[data-theme="asri"][data-variant="dark"] #mVanSettleBox > .modal-actions { background:#10161E !important }
+@media (max-width: 760px) {
+  html[data-theme="asri"][data-variant="dark"] #dgvVanTrips tr { background:#10161E !important }
+}
+html[data-theme="asri"][data-variant="dark"] .pos-van-banner { border:1px solid #346057 !important; background:linear-gradient(90deg, #122621 0%, #122526 100%) !important; color:#ADEAE6 !important }
+html[data-theme="asri"][data-variant="dark"] .pos-van-banner .pvb-warn { color:#D65959 !important }
+html[data-theme="asri"][data-variant="dark"] #cmbPosWarehouse:disabled { background:#131C26 !important; color:#CED7ED !important }
+html[data-theme="asri"][data-variant="dark"] .van-log-sum > div { background:#111A22 !important; color:#97A5B9 !important }
+html[data-theme="asri"][data-variant="dark"] .van-log-sum > div b { color:#CED7ED !important }
+html[data-theme="asri"][data-variant="dark"] .van-log-pos { color:#99E6D0 !important }
+html[data-theme="asri"][data-variant="dark"] .van-log-neg { color:#D65959 !important }
+html[data-theme="asri"][data-variant="dark"] .van-exp-total { color:#A9B7CB !important }
+@media (max-width: 760px) {
+  html[data-theme="asri"][data-variant="dark"] #dgvVanLog tr, html[data-theme="asri"][data-variant="dark"] #dgvVanExp tr { background:#10161E !important }
+}
+html[data-theme="asri"][data-variant="dark"] .prod-drop .scan-act.active, html[data-theme="asri"][data-variant="dark"] .prod-drop .scan-act:focus { background:#14222B !important; color:#8EC5E3 !important; outline:2px solid #375867 !important }
+html[data-theme="asri"][data-variant="dark"] #mVanRepLogBox > .modal-actions, html[data-theme="asri"][data-variant="dark"] #mVanReportBox > .modal-actions { background:#10161E !important }
+html[data-theme="asri"][data-variant="dark"] .van-pay-chks .shift-kv span { color:#97A5B9 !important }
+html[data-theme="asri"][data-variant="dark"] .pharma-form input, html[data-theme="asri"][data-variant="dark"] .pharma-form select { background:#10161E !important }
+}
