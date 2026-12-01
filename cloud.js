@@ -1655,7 +1655,9 @@
       return;
     }
     Promise.resolve().then(function () {
-      return DATA.client().rpc("mizan_sync_batch", { p_ops: ops });
+      // 🛡 حارس التفريغ: نمرر بصمة الجهاز صراحة للـ RPC بجانب الهيدر (السيرفر يفضّل البارامتر).
+      var ep = (DATA.currentResetEpoch && DATA.currentResetEpoch()) || 0;
+      return DATA.client().rpc("mizan_sync_batch", { p_ops: ops, p_epoch: ep > 0 ? ep : null });
     }).then(function (res) {
       if (res && res.error) throw res.error;
       applyBatchMap(res && res.data);

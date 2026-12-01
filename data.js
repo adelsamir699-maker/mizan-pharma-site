@@ -182,10 +182,40 @@
     // ده بيحل مشكلة معلّقة الدخول في المتصفح (قفل التخزين/الجلسة
     // كان بيعلّق لحين forever لما بيتحفظ في localStorage عبر مكتبة supabase-js).
     // الاستمرار بعد التحديث بيتعمل بتوكنات بنحفظها بنفسنا (autoLogin بالأسفل).
+    // 🛡 حارس التفريغ (بند التفريغ/reset epoch): كل طلب للسحابة يحمل بصمة التفريغ
+    // اللي يعرفها الجهاز في هيدر x-mizan-epoch. السيرفر (ترقية 83) يرفض الكتابة
+    // ببصمة أقدم من بصمة الشركة (STALE_RESET_EPOCH) فيمنع جهاز قديم من إعادة
+    // زرع بيانات اتمسحت. بدون بصمة (ep=0) الطلب يعدّي — نفس سلوك ما قبل الحارس.
     sb = window.supabase.createClient(CFG.url, CFG.anon, {
-      auth: { persistSession: false, autoRefreshToken: true }
+      auth: { persistSession: false, autoRefreshToken: true },
+      global: { fetch: epochFetch }
     });
     return true;
+  }
+
+  // 🛡 حارس التفريغ: قراءة بصمة التفريغ المحلية للشركة الحالية.
+  // مفتاح مزامنة حرفيًا مع LS_RESET_EPOCH في app.js ("mizan_reset_epoch_v1" — "org|epoch").
+  function currentResetEpoch() {
+    try {
+      var o = orgId(); if (!o) return 0;
+      var s = localStorage.getItem("mizan_reset_epoch_v1") || "";
+      var i = s.indexOf("|");
+      if (i < 0 || s.slice(0, i) !== o) return 0;
+      return Number(s.slice(i + 1)) || 0;
+    } catch (e) { return 0; }
+  }
+  // 🛡 حارس التفريغ: fetch مخصص يضيف الهيدر لكل طلبات Supabase (REST + RPC + Auth).
+  function epochFetch(input, init) {
+    try {
+      var ep = currentResetEpoch();
+      if (ep > 0) {
+        init = init || {};
+        var h = new Headers(init.headers || {});
+        h.set("x-mizan-epoch", String(ep));
+        init.headers = h;
+      }
+    } catch (e) { }
+    return fetch(input, init);
   }
 
   // ---------- جلسة مستمرة عبر التحديث/إعادة الفتح (الموبايل) ----------
@@ -1189,6 +1219,7 @@ function changeMyPassword(oldPass, newPass) {
     isOnline: isOnline,
     init: init,
     client: client,
+    currentResetEpoch: currentResetEpoch,
     orgId: orgId,
     login: login,
     autoLogin: autoLogin,
