@@ -29537,6 +29537,9 @@ const pwEye = document.getElementById("btnShowPass");
   function adoptCloud() {
     const S = window.MIZAN_STATE;
     const changed = [];
+    /* b28: take the cloud journal NOW. ensureDefaultTreasuries -> saveTreasury -> mirror() overwrites MIZAN_STATE.journalEntries
+       with the local array before the journal step runs; on a cleared device that array is empty, so the cloud rows were lost. */
+    const cloudJournal = Array.isArray(S.journalEntries) ? S.journalEntries : [];
     function step(name, cloudArr, localArr, apply) {
       const m = mergeCloudLocal(cloudArr, localArr);
       apply(m.merged);
@@ -29569,7 +29572,7 @@ const pwEye = document.getElementById("btnShowPass");
     step("checks", S.checks, checks, function (v) { checks = v; });
     // 🧾 بناء 190: تأمين «إنستا باي»/«المحفظة» الافتراضيتين بعد اعتماد السحابة
     ensureDefaultTreasuries();
-    step("journal_entries", S.journalEntries, journalEntries, function (v) { journalEntries = v; });
+    step("journal_entries", cloudJournal, journalEntries, function (v) { journalEntries = v; });
     // 🧱 بناء 186: بعد دمج السندات/القيود من السحابة، نحدّث «أرضية» الأرقام
     if (typeof idFloorsLoad === "function") idFloorsLoad();
     // 🧾 بناء 201: نقرأ أرضيات الأرقام المشتركة بين الأجهزة (organizations.settings) — max فقط
