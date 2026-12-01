@@ -13402,6 +13402,24 @@ function saveSettings() {
     }
     /* 🧾 بناء 295: تجهيز الـPDF قبل الضغطة (نافذة المبيعات بس — المشتريات مفيهاش زرار مشاركة) */
     if (isSales) primeInvoicePdf(inv);
+    /* 🆕 بناء 327: تفاصيل الفاتورة داخل نافذة الإجراءات (جدول الأصناف + المرتجع السابق) — عرض فقط، مفيش منطق اتغيّر */
+    try {
+      const box = $("#invActItems");
+      if (box) {
+        const its = Array.isArray(inv.items) ? inv.items : [];
+        let h = "";
+        if (its.length) {
+          h += '<table class="inv-act-tbl"><thead><tr><th>م</th><th>كود</th><th>الصنف</th><th>الوحدة</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th><th>اترجّع</th></tr></thead><tbody>';
+          its.forEach((it, i) => {
+            let rq = 0;
+            try { rq = Number(returnedQtyOf(isSales, inv.id, it)) || 0; } catch (e) { rq = 0; }
+            h += "<tr><td>" + (i + 1) + "</td><td>" + esc(it.code || "") + "</td><td>" + esc(it.nameAr || it.product_name || "") + "</td><td>" + esc(lineUnitText(it)) + "</td><td>" + esc(Number(it.qty).toLocaleString("en-US")) + "</td><td>" + fmt(it.price) + "</td><td>" + fmt(it.total) + "</td><td>" + (rq ? esc(rq.toLocaleString("en-US")) : "—") + "</td></tr>";
+          });
+          h += "</tbody></table>";
+        }
+        box.innerHTML = h;
+      }
+    } catch (e) { }
     showModal("mInvActions");
   }
 
