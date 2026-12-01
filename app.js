@@ -5715,6 +5715,8 @@ function saveSettings() {
     const dashView = document.getElementById("viewDashboard");
     if (!force && dashView && dashView.hidden) { dashboardLazyDirty = true; return; }
     dashboardLazyDirty = false;
+    // 🔧 اللوحة بتقرا رصيد الخزينة المخزّن: نعيد حسابه من الدفتر الأول عشان ما يفضلش متأخر عن آخر قيد.
+    try { recalculateTreasuryBalances(); } catch (e) { }
     const today = todayISO();
     const isToday = (d) => (d || "").slice(0, 10) === today;
     const monthKey = today.slice(0, 7);
@@ -6593,6 +6595,22 @@ function saveSettings() {
     if (chkCollected0 && (chkCollected0.status || "") === "collected") {
       const chcId = "CHC:" + chkCollected0.id;
       vouchers.filter((v) => String(v.refId || "") === chcId && vList.indexOf(v) < 0).forEach((v) => vList.push(v));
+    }
+    /* 🚫 تكملة بوابة «ممنوع رصيد سالب»: حذف تحصيل مسجّل = خروج نقدية من الخزينة.
+       نعيد حساب الأرصدة أولًا (البوابة بتقرأ الرصيد الحي) ونجمّع المطلوب لكل خزينة —
+       سند «قبض» بيتشال ⇐ فلوس بتخرج؛ سند «صرف» بيتشال ⇐ فلوس بترجع (مش محتاج فحص). */
+    try { recalculateTreasuryBalances(); } catch (e) { }
+    {
+      const needByTr = {};
+      vList.forEach((v) => {
+        if (String(v.type || v.kind || "") !== "in") return;
+        const tidK = String(Number(v.treasuryId));
+        needByTr[tidK] = round2((needByTr[tidK] || 0) + (Number(v.amount) || 0));
+      });
+      for (const tidK in needByTr) {
+        const trNeed = treasury.find((x) => Number(x.id) === Number(tidK));
+        if (trNeed && fundsBlocked(trNeed, needByTr[tidK])) return;
+      }
     }
     const vDrop = dropVouchersWithJournal(vList);
     pool.splice(idx, 1);
@@ -15356,6 +15374,9 @@ id: nextVoucherId(),
     }
     // 🆕 بناء 208: مرتجع المشتريات بيخرّج كمية من المخزن ⇒ بتنقص من كمية ما قبل آخر شراء
     if (!isSales) consumeAvgForItems(items);
+    // 🔧 رصيد الخزينة بيتحسب من دفتر الأستاذ؛ كان بيتعاد حسابه قبل ترحيل قيد المرتجع فيفضل ناقص قيد المرتجع الأخير
+    // (اللوحة بتقرا رصيد الخزينة المخزّن). نعيد الحساب بعد ما القيود نزلت.
+    try { recalculateTreasuryBalances(); } catch (e) { }
 
     // 3) الحفظ + التسلسل + سجل النشاط
     retList(isSales).push(rec);
@@ -15810,6 +15831,14 @@ id: nextVoucherId(),
     const v = vouchers.find((x) => x && String(x.refId || "") === ref &&
       /^(تحصيل شيك|صرف شيك)$/.test(String(x.refType || "")));
     if (!v) return null;
+    /* 🚫 تكملة بوابة «ممنوع رصيد سالب»: عكس تحصيل شيك «وارد» بيسحب قيمته من الخزينة —
+       ممنوع لو الرصيد مش كافٍ. نرجع false للمُنادي عشان ما يعرضش توسط مضلّل
+       (المودال بتاع fundsBlocked هو اللي بيشرح السبب). */
+    if (String(v.type || v.kind || "") === "in") {
+      try { recalculateTreasuryBalances(); } catch (e) { }
+      const trRev = treasury.find((x) => Number(x.id) === Number(v.treasuryId));
+      if (trRev && fundsBlocked(trRev, Number(v.amount) || 0)) return false;
+    }
     const info = { treasuryId: v.treasuryId, date: v.date || todayISO() };
     dropVoucherWithJournal(v);
     saveVouchers();
@@ -16052,7 +16081,8 @@ id: nextVoucherId(),
       if (!confirm("عكس تحصيل الشيك رقم " + (c.checkNo || c.id) + "؟\n\nسند التحصيل هيتشال من الخزينة والشيك يرجع معلّق ومحفوظ زي ما كان.")) return;
       const rr = reverseCheckCollection(c);
       renderChecks(); renderDashboard();
-      toast(rr ? "اتعكس التحصيل — الشيك رجع معلّق ومحفوظ." : "مافيش سند تحصيل مرتبط بالشيك — ما اتغيّرش حاجة.", rr ? "success" : "warning");
+      // rr === false ⇐ البوابة منعت الحفظ (رصيد مش كافٍ) والمودال اتعرض — بلا توسط مضلّل.
+      if (rr !== false) toast(rr ? "اتعكس التحصيل — الشيك رجع معلّق ومحفوظ." : "مافيش سند تحصيل مرتبط بالشيك — ما اتغيّرش حاجة.", rr ? "success" : "warning");
     }
     else if (btn.dataset.act === "edit") openCheckEditDialog(c);
       else if (btn.dataset.act === "keep") applyCheckToParty(id);
@@ -21570,6 +21600,8 @@ id: nextVoucherId(),
     saveVouchers();
     recalculateTreasuryBalances();
     postVoucherJournal(v, t, itemAcc);
+    // 🔧 نعيد حساب الخزينة بعد ما قيد السند نزل (الحساب اللي فوق كان قبل القيد).
+    try { recalculateTreasuryBalances(); } catch (e) { }
     hideModal("mOwnerEntry");
     addActivity(dep ? "إيداع أصحاب المؤسسة" : "سحب أصحاب المؤسسة", vDesc + " (" + t.name + ")");
     toast(dep ? "تم تسجيل الإيداع بنجاح." : "تم تسجيل السحب بنجاح.", "success");

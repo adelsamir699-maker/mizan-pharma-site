@@ -348,6 +348,18 @@
       .catch(function () { HAS_INV_PAID = false; return false; })
       .then(function (ok) { probeCacheSet("invPaid", ok); return ok; });
   }
+  // 🆕 تكلفة سطر البيع (sale_items.cost_total): عشان مرتجع البيع يعكس التكلفة صح من أي جهاز.
+  // منبعتهاش ولا نقراها قبل ما العمود يتعمل (وإلا PostgREST يرفض الصف كله 42703) — نفس درس HAS_INV_PAID.
+  var HAS_COST_TOTAL = false;
+  function probeCostTotal() {
+    if (!DATA.client()) return Promise.resolve(false);
+    if (probeCacheHit("costTotal")) { HAS_COST_TOTAL = true; return Promise.resolve(true); }
+    return Promise.resolve()
+      .then(function () { return DATA.client().from("sale_items").select("cost_total").limit(1); })
+      .then(function (r) { HAS_COST_TOTAL = !(r && r.error); return HAS_COST_TOTAL; })
+      .catch(function () { HAS_COST_TOTAL = false; return false; })
+      .then(function (ok) { probeCacheSet("costTotal", ok); return ok; });
+  }
   // تعبئة أعمدة المدفوع/الآجل/السطور على صف فاتورة (بتُنادى جوّه toCloud بشرط HAS_INV_PAID)
   function invPaidCols(r) {
     var pays = Array.isArray(r.payments)
@@ -716,14 +728,15 @@
           price: Number(r.price || 0),
           discount: Number(r.discount || 0),
           tax: Number(r.tax || 0),
-          total: Number(r.total || 0)
+          total: Number(r.total || 0),
+          costTotal: (r.cost_total != null && r.cost_total !== "") ? Number(r.cost_total) : undefined
         };
       },
       itemToCloud: function (sale) {
         return (sale.items || []).map(function (it, idx) {
           var itemId = it.id || (idx + 1);
           var uniqueLocalId = Number(sale.id) * 1000 + Number(itemId);
-          return {
+          var _row = {
             id: detUuid("sale_items", uniqueLocalId),
             org_id: DATA.orgId(),
             local_id: uniqueLocalId,
@@ -738,6 +751,9 @@
             price: Number(it.price || 0),
             total: Number(it.total || 0)
           };
+          // التكلفة بتتبعت بس لو معروفة (مش undefined/null) والعمود موجود: الجهاز اللي ما عندوش التكلفة ما يمسحش اللي على السيرفر
+          if (HAS_COST_TOTAL && it.costTotal != null && isFinite(Number(it.costTotal))) _row.cost_total = Number(it.costTotal);
+          return _row;
         });
       }
     },
@@ -1896,7 +1912,8 @@
       probeChecksTable(), // 🧾 بناء 190: هل جدول checks اتعمل (ترحيل ٦٢) ولا لسه
       probeVoucherRefs(), // 🆕 بناء 184: هل عمودا وسم السند (ref_type/ref_id) على vouchers موجودان (ترحيل ٥٦) ولا لسه
       probePartyTxReceipt(), // 🆕 بناء 199 (بند #15ب): هل أعمدة مصدر السداد على حركات الأطراف موجودة (ترحيل ٦٣) ولا لسه
-      probeInvPaid() // 🆕 بناء 204 (بند #2): هل أعمدة المدفوع/الآجل/السطور على الفواتير موجودة (ترحيل ٦٥) ولا لسه
+      probeInvPaid(), // 🆕 بناء 204 (بند #2): هل أعمدة المدفوع/الآجل/السطور على الفواتير موجودة (ترحيل ٦٥) ولا لسه
+      probeCostTotal() // 🆕 هل عمود تكلفة سطر البيع sale_items.cost_total موجود ولا لسه
     ]);
     // 🧱 بناء 248: «الشيكات» كانت بتتقرا في data.js (جوه EAGER) بس المسار ده ما كانش
     // بيسلّمها لـ MIZAN_STATE خالص ⇒ `checks` في app.js بتفضل فاضية وقت الدخول،
