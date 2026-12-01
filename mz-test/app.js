@@ -3160,6 +3160,16 @@
     ALL_ROW_PUSHERS.forEach(function (p) {
       try { n += (p.state.dirty ? p.state.dirty.size : 0) + (p.state.removed ? p.state.removed.size : 0); } catch (e) { }
     });
+    /* 🛡 cand3b: العدّ يشمل طابور القرص — «اترفعت ✅» ممنوع تتقال ولو سطر واحد لسه في
+       الأوتبوكس (فشل الشبكة ممكن يفضّي dirty قبل ما الصف يوصل فعلًا). */
+    try {
+      const org = (window.DATA && DATA.orgId) ? (DATA.orgId() || "") : "";
+      const ob = org ? JSON.parse(localStorage.getItem("mizan_outbox_v1:" + org) || "{}") : {};
+      Object.keys(ob).forEach(function (t) {
+        const e = ob[t] || {};
+        n += (Array.isArray(e.i) ? e.i.length : 0) + (Array.isArray(e.r) ? e.r.length : 0);
+      });
+    } catch (e) { }
     return n;
   }
   /* 🧱 بناء 243: تشخيص **قراءة فقط** — «الـN تعديل دول في أنهي جدول بالظبط؟».
