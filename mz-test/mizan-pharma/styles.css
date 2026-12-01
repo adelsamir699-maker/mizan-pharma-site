@@ -1541,19 +1541,22 @@ td.c-tax.tax-hidden {
 /* زرار «تنزيل أيقونة البرنامج على الجهاز» (تثبيت PWA) */
 #loginScreen .btn.install-app{
   margin-top:10px;
-  background:transparent;
-  color:#d4af37;
-  border:1px solid rgba(212,175,55,.45);
+  background:#13B272;
+  color:#fff;
+  border:1px solid #0E9560;
   border-radius:10px;
-  font-weight:700;
-  font-size:13px;
-  padding:9px 12px;
+  font-weight:800;
+  font-size:14px;
+  padding:11px 14px;
+  box-shadow:0 3px 10px rgba(19,178,114,.35);
+  cursor:pointer;
+  margin-bottom:12px;
   transition:background .15s ease, color .15s ease, border-color .15s ease;
 }
 #loginScreen .btn.install-app:hover{
-  background:rgba(212,175,55,.12);
-  border-color:#d4af37;
-  color:#f4e9c8;
+  background:#0E9560;
+  border-color:#0A7A4E;
+  color:#fff;
 }
 #loginScreen .btn.install-app[hidden]{ display:none; }
 
