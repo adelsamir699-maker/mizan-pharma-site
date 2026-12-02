@@ -6202,6 +6202,269 @@ function saveSettings() {
     } catch (e) { }
   }
 
+  /* ================== 📑 بناء 331: التقارير المحاسبية (قراءة فقط) ==================
+     ميزان مراجعة / قائمة دخل / كشف حساب / إقرار ضريبة القيمة المضافة — كلها من القيود المنشورة (journalEntries)
+     نفس مصدر دفتر الأستاذ والمركز المالي، من غير أي كتابة على البيانات. كل تقرير = نموذج واحد
+     (عناوين + صفوف) بيتعرض على الشاشة وبيتصدّر Excel وبيتطبع/PDF. */
+  const RP = { tab: "tb", from: "", to: "", acc: "" };
+  function rpPosted(j) { try { return !!j && (typeof jrnPosted === "function" ? jrnPosted(j) : true); } catch (e) { return !!j; } }
+  function rpHasChild(a) { return (accounts || []).some((x) => x && Number(x.parentId) === Number(a.id)); }
+  function rpCodeCmp(a, b) { return String(a.code || "").localeCompare(String(b.code || ""), undefined, { numeric: true }); }
+  function rpR(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+  function rpDefaults() {
+    if (!RP.to) RP.to = todayISO();
+    if (!RP.from) RP.from = String(RP.to).slice(0, 4) + "-01-01";
+  }
+  function rpIn(d, from, to) { d = String(d || ""); return (!from || d >= from) && (!to || d <= to); }
+  // تجميع مرة واحدة: قبل الفترة (افتتاحي) + داخل الفترة، لكل حساب
+  function rpAgg(from, to) {
+    const m = {};
+    (journalEntries || []).forEach((j) => {
+      if (!rpPosted(j)) return;
+      const d = String(j.date || "");
+      const pre = !!from && d < from;
+      const inn = rpIn(d, from, to);
+      if (!pre && !inn) return;
+      ((j && j.lines) || []).forEach((l) => {
+        const id = Number(l && l.accountId); if (!id) return;
+        const e = m[id] || (m[id] = { od: 0, oc: 0, d: 0, c: 0 });
+        const dr = Number(l.debit) || 0, cr = Number(l.credit) || 0;
+        if (pre) { e.od += dr; e.oc += cr; } else { e.d += dr; e.c += cr; }
+      });
+    });
+    return m;
+  }
+  function rpAccById(id) { return (accounts || []).find((a) => a && Number(a.id) === Number(id)); }
+  function rpPeriodLabel() { return "من " + (RP.from || "البداية") + " إلى " + (RP.to || "آخر حركة"); }
+
+  // ===== ميزان المراجعة =====
+  function rpModelTB() {
+    const agg = rpAgg(RP.from, RP.to);
+    const rows = [];
+    const tot = { od: 0, oc: 0, d: 0, c: 0, cd: 0, cc: 0 };
+    Object.keys(agg).map((id) => rpAccById(id)).filter(Boolean).sort(rpCodeCmp).forEach((a) => {
+      const e = agg[a.id];
+      const open = rpR(e.od - e.oc), close = rpR(open + e.d - e.c);
+      if (!rpR(e.od) && !rpR(e.oc) && !rpR(e.d) && !rpR(e.c)) return;
+      const r = { od: open > 0 ? open : 0, oc: open < 0 ? -open : 0, d: rpR(e.d), c: rpR(e.c), cd: close > 0 ? close : 0, cc: close < 0 ? -close : 0 };
+      Object.keys(tot).forEach((k) => { tot[k] = rpR(tot[k] + r[k]); });
+      rows.push({ cells: [String(a.code || ""), a.nameAr || "", r.od, r.oc, r.d, r.c, r.cd, r.cc] });
+    });
+    const okOpen = Math.abs(tot.od - tot.oc) < 0.01, okMove = Math.abs(tot.d - tot.c) < 0.01, okClose = Math.abs(tot.cd - tot.cc) < 0.01;
+    rows.push({ cls: "total", cells: ["", "الإجمالي", tot.od, tot.oc, tot.d, tot.c, tot.cd, tot.cc] });
+    return {
+      key: "tb", title: "ميزان المراجعة", sheet: "ميزان المراجعة",
+      head: ["الكود", "الحساب", "افتتاحي مدين", "افتتاحي دائن", "حركة مدين", "حركة دائن", "ختامي مدين", "ختامي دائن"],
+      widths: [12, 36, 15, 15, 15, 15, 15, 15], numFrom: 2, rows: rows, tot: tot, ok: okOpen && okMove && okClose,
+      note: (okOpen && okMove && okClose) ? "✓ الميزان متوازن: إجمالي المدين = إجمالي الدائن (افتتاحي وحركة وختامي)." :
+        "⚠️ الميزان غير متوازن — فرق الافتتاحي " + fmt(rpR(tot.od - tot.oc)) + " | الحركة " + fmt(rpR(tot.d - tot.c)) + " | الختامي " + fmt(rpR(tot.cd - tot.cc)) + " ج.م. راجع القيود."
+    };
+  }
+
+  // ===== قائمة الدخل =====
+  function rpIsCogs(a) { const c = String(a.code || ""); const n = String(a.nameAr || ""); return c === "5.3" || n.indexOf("تكلفة المبيعات") >= 0 || n.indexOf("تكلفة البضاعة") >= 0; }
+  function rpModelIS() {
+    const agg = rpAgg(RP.from, RP.to);
+    const rev = [], cogs = [], exp = [];
+    Object.keys(agg).map((id) => rpAccById(id)).filter(Boolean).sort(rpCodeCmp).forEach((a) => {
+      const e = agg[a.id];
+      if (a.type === "revenue") { const v = rpR(e.c - e.d); if (v) rev.push([a, v]); }
+      else if (a.type === "expense") { const v = rpR(e.d - e.c); if (v) (rpIsCogs(a) ? cogs : exp).push([a, v]); }
+    });
+    const sum = (arr) => rpR(arr.reduce((m, x) => m + x[1], 0));
+    const tRev = sum(rev), tCogs = sum(cogs), tExp = sum(exp);
+    const gross = rpR(tRev - tCogs), net = rpR(gross - tExp);
+    let ledgerNet = null;
+    try { ledgerNet = profitFromLedger((d) => rpIn(d, RP.from, RP.to)); } catch (e) { }
+    const rows = [];
+    const sec = (t) => rows.push({ cls: "group", cells: ["", t, ""] });
+    const line = (a, v) => rows.push({ cells: [String(a.code || ""), a.nameAr || "", v] });
+    sec("الإيرادات"); rev.forEach((x) => line(x[0], x[1])); rows.push({ cls: "sub", cells: ["", "إجمالي الإيرادات", tRev] });
+    sec("تكلفة المبيعات"); cogs.forEach((x) => line(x[0], x[1])); rows.push({ cls: "sub", cells: ["", "إجمالي تكلفة المبيعات", tCogs] });
+    rows.push({ cls: "total", cells: ["", "مجمل الربح", gross] });
+    sec("المصروفات"); exp.forEach((x) => line(x[0], x[1])); rows.push({ cls: "sub", cells: ["", "إجمالي المصروفات", tExp] });
+    rows.push({ cls: "total", cells: ["", net >= 0 ? "صافي الربح" : "صافي الخسارة", net] });
+    const match = ledgerNet == null ? true : Math.abs(ledgerNet - net) < 0.01;
+    return {
+      key: "is", title: "قائمة الدخل", sheet: "قائمة الدخل",
+      head: ["الكود", "البند", "المبلغ (ج.م)"], widths: [12, 44, 18], numFrom: 2, rows: rows, net: net, gross: gross, ok: match,
+      note: match ? "✓ صافي الربح مطابق لأرباح الدورة المحسوبة من القيود (نفس رقم المركز المالي للفترة)." :
+        "⚠️ صافي الربح " + fmt(net) + " يخالف أرباح الدورة من القيود " + fmt(ledgerNet) + " ج.م."
+    };
+  }
+
+  // ===== كشف حساب =====
+  function rpStmtAccounts() {
+    return (accounts || []).filter((a) => a && a.type !== "group" && a.isActive !== false).sort(rpCodeCmp);
+  }
+  function rpModelST() {
+    const list = rpStmtAccounts();
+    if (!RP.acc || !list.some((a) => String(a.id) === String(RP.acc))) RP.acc = list.length ? String(list[0].id) : "";
+    const a = rpAccById(RP.acc);
+    const head = ["التاريخ", "رقم القيد", "البيان", "مدين", "دائن", "الرصيد"];
+    if (!a) return { key: "st", title: "كشف حساب", sheet: "كشف حساب", head: head, widths: [13, 14, 44, 15, 15, 16], numFrom: 3, rows: [], note: "مفيش حسابات." , ok: true };
+    const nat = a.type === "asset" || a.type === "expense" ? 1 : -1;
+    const id = Number(a.id);
+    let open = 0, run = 0;
+    const lines = [];
+    (journalEntries || []).forEach((j) => {
+      if (!rpPosted(j)) return;
+      const d = String(j.date || "");
+      ((j && j.lines) || []).forEach((l) => {
+        if (Number(l && l.accountId) !== id) return;
+        const dr = Number(l.debit) || 0, cr = Number(l.credit) || 0;
+        if (RP.from && d < RP.from) { open += dr - cr; return; }
+        if (!rpIn(d, RP.from, RP.to)) return;
+        lines.push({ d: d, no: j.number || j.id, desc: j.desc || j.ref || "", dr: dr, cr: cr, id: Number(j.id) || 0 });
+      });
+    });
+    lines.sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : x.id - y.id);
+    open = rpR(open); run = open;
+    const rows = [{ cls: "sub", cells: [RP.from || "—", "", "رصيد أول المدة", "", "", rpR(open * nat)] }];
+    let td = 0, tc = 0;
+    lines.forEach((x) => { run = rpR(run + x.dr - x.cr); td += x.dr; tc += x.cr; rows.push({ cells: [x.d, String(x.no || ""), x.desc, rpR(x.dr), rpR(x.cr), rpR(run * nat)] }); });
+    rows.push({ cls: "total", cells: ["", "", "الإجمالي / رصيد آخر المدة", rpR(td), rpR(tc), rpR(run * nat)] });
+    let ok = true, note = "رصيد الحساب بطبيعته (" + (nat > 0 ? "مدين" : "دائن") + ") موجب.";
+    if (!RP.to) {
+      let cur = 0; try { cur = accountCurrent(a); } catch (e) { cur = run; }
+      ok = Math.abs(rpR(cur) - run) < 0.01;
+      note = ok ? "✓ رصيد آخر المدة مطابق للرصيد الجاري للحساب." : "⚠️ رصيد آخر المدة " + fmt(rpR(run * nat)) + " يخالف الرصيد الجاري " + fmt(rpR(cur * nat)) + " ج.م.";
+    }
+    return { key: "st", title: "كشف حساب: " + (a.code || "") + " " + (a.nameAr || ""), sheet: "كشف حساب", head: head, widths: [13, 14, 44, 15, 15, 16], numFrom: 3, rows: rows, ok: ok, note: note };
+  }
+
+  // ===== إقرار ضريبة القيمة المضافة =====
+  function rpModelVAT() {
+    let p = null;
+    try { p = vatPosition(RP.from, RP.to); } catch (e) { }
+    const head = ["البند", "المبلغ (ج.م)"];
+    if (!p) return { key: "vat", title: "إقرار ضريبة القيمة المضافة", sheet: "إقرار ضريبة", head: head, widths: [52, 18], numFrom: 1, rows: [], ok: false, note: "تعذّر حساب الضريبة (حساب 2.1.2 / 2.1.3 غير موجود في الدليل)." };
+    const net = rpR(p.collected - p.purchased);
+    const rows = [
+      { cells: ["ضريبة المبيعات المحصّلة (مخرجات) خلال الفترة", rpR(p.collected)] },
+      { cells: ["ضريبة المشتريات المدفوعة (مدخلات) خلال الفترة", rpR(p.purchased)] },
+      { cls: "total", cells: [net >= 0 ? "صافي الضريبة المستحقة عن الفترة" : "صافي الضريبة لصالحك عن الفترة", net] },
+      { cells: ["مسدد لمصلحة الضرائب خلال الفترة", rpR(p.paid)] },
+      { cells: ["رصيد افتتاحي للضريبة", rpR(p.opening)] },
+      { cls: "total", cells: [p.dueToDate >= 0 ? "الضريبة المستحقة للمصلحة حتى نهاية الفترة" : "ضريبة لك عند المصلحة حتى نهاية الفترة", rpR(Math.abs(p.dueToDate))] }
+    ];
+    return {
+      key: "vat", title: "إقرار ضريبة القيمة المضافة", sheet: "إقرار ضريبة", head: head, widths: [52, 18], numFrom: 1, rows: rows, ok: true,
+      note: "ورقة عمل لتسليمها للمحاسب (مش إقرار إلكتروني لمصلحة الضرائب). الأرقام من القيود: حساب المحصّلة 2.1.2 والمدفوعة 2.1.3."
+    };
+  }
+  function rpModel() { return RP.tab === "is" ? rpModelIS() : RP.tab === "st" ? rpModelST() : RP.tab === "vat" ? rpModelVAT() : rpModelTB(); }
+
+  // ===== العرض =====
+  function rpCellHtml(v, isNum) {
+    if (isNum) return '<td style="text-align:left;font-variant-numeric:tabular-nums">' + (v === "" || v == null ? "" : esc(fmt(v))) + "</td>";
+    return "<td>" + esc(v == null ? "" : v) + "</td>";
+  }
+  function rpTableHtml(m, forPrint) {
+    let h = '<table class="tbl" style="width:100%;border-collapse:collapse"><thead><tr>' + m.head.map((t) => "<th>" + esc(t) + "</th>").join("") + "</tr></thead><tbody>";
+    m.rows.forEach((r) => {
+      const st = r.cls === "total" ? "font-weight:700;background:rgba(127,127,127,.18)" : r.cls === "sub" ? "font-weight:600;background:rgba(127,127,127,.08)" : r.cls === "group" ? "font-weight:700" : "";
+      h += '<tr style="' + st + '">' + r.cells.map((v, i) => rpCellHtml(v, i >= m.numFrom && typeof v === "number" || (i >= m.numFrom && v === ""))).join("") + "</tr>";
+    });
+    return h + "</tbody></table>";
+  }
+  function rpRender() {
+    const ov = document.getElementById("mAccRep"); if (!ov) return;
+    ov.querySelectorAll("[data-rptab]").forEach((b) => { b.style.outline = b.getAttribute("data-rptab") === RP.tab ? "2px solid #d4af37" : "none"; });
+    const stBox = ov.querySelector("#rpAccBox"); if (stBox) stBox.hidden = RP.tab !== "st";
+    let m;
+    try { m = rpModel(); } catch (e) { ov.querySelector("#rpBody").innerHTML = '<div class="bal-empty">تعذّر حساب التقرير: ' + esc(e && e.message || e) + "</div>"; return; }
+    ov.querySelector("#rpTitle").textContent = m.title + " — " + rpPeriodLabel();
+    ov.querySelector("#rpBody").innerHTML = rpTableHtml(m);
+    const n = ov.querySelector("#rpNote"); n.textContent = m.note || ""; n.style.color = m.ok ? "#2e9d57" : "#e5534b";
+    RP.last = m;
+  }
+  function rpOrg() { try { return invOrgName(); } catch (e) { return (settings && settings.orgName) || "المؤسسة"; } }
+  function rpPrint() {
+    const m = RP.last || rpModel();
+    const html = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>' + esc(m.title) + '</title><style>' +
+      'body{font-family:Tahoma,Arial,sans-serif;margin:18px;color:#111}h2,h3{margin:2px 0;text-align:center}.sub{text-align:center;color:#444;margin-bottom:10px;font-size:13px}' +
+      'table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #999;padding:4px 6px}th{background:#eee}td:nth-child(n+' + (m.numFrom + 1) + '){text-align:left}.note{margin-top:8px;font-size:12px}' +
+      '</style></head><body><h2>' + esc(rpOrg()) + '</h2><h3>' + esc(m.title) + '</h3><div class="sub">' + esc(rpPeriodLabel()) + ' — طُبع في ' + esc(todayISO()) + '</div>' +
+      rpTableHtml(m, true) + '<div class="note">' + esc(m.note || "") + '</div></body></html>';
+    const ifr = document.createElement("iframe");
+    ifr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+    document.body.appendChild(ifr);
+    const d = ifr.contentWindow.document; d.open(); d.write(html); d.close();
+    setTimeout(() => { try { ifr.contentWindow.focus(); ifr.contentWindow.print(); } catch (e) { } setTimeout(() => { try { ifr.remove(); } catch (e) { } }, 60000); }, 300);
+    try { addActivity("طباعة تقرير محاسبي", m.title + " — " + rpPeriodLabel()); } catch (e) { }
+  }
+  async function rpExcel() {
+    const m = RP.last || rpModel();
+    if (!(window.ExcelJS && window.ExcelJS.Workbook)) { toast("مكتبة Excel لسه ما اتحمّلتش — جرّب كمان لحظة.", "warning"); return; }
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet(m.sheet || "تقرير", { views: [{ rightToLeft: true }] });
+    ws.addRow([rpOrg()]).font = { bold: true, size: 14 };
+    ws.addRow([m.title]).font = { bold: true, size: 12 };
+    ws.addRow([rpPeriodLabel() + " — " + todayISO()]);
+    ws.addRow([]);
+    const hr = ws.addRow(m.head); hr.font = { bold: true }; hr.eachCell((c) => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8E8E8" } }; c.border = { bottom: { style: "thin" } }; });
+    m.rows.forEach((r) => {
+      const row = ws.addRow(r.cells.map((v, i) => (i >= m.numFrom && v === "" ? null : v)));
+      if (r.cls === "total" || r.cls === "group") row.font = { bold: true };
+      row.eachCell((c, i) => { if (i - 1 >= m.numFrom && typeof c.value === "number") c.numFmt = "#,##0.00"; });
+    });
+    ws.addRow([]); ws.addRow([m.note || ""]);
+    (m.widths || []).forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+    const buf = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+    a.download = (m.sheet || "تقرير") + "_" + (RP.from || "") + "_" + (RP.to || "") + ".xlsx";
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    try { addActivity("تصدير Excel تقرير محاسبي", m.title + " — " + rpPeriodLabel()); } catch (e) { }
+  }
+  function rpGate() {
+    try { if (typeof canUseView === "function" && !canUseView("balance")) { toast("التقارير المحاسبية متاحة لصاحب الشركة والمالك فقط", "error"); return false; } } catch (e) { }
+    return true;
+  }
+  function rpOpen(tab) {
+    if (!rpGate()) return;
+    rpDefaults(); if (tab) RP.tab = tab;
+    const old = document.getElementById("mAccRep"); if (old) old.remove();
+    const ov = document.createElement("div"); ov.className = "modal-overlay"; ov.id = "mAccRep";
+    const tabs = [["tb", "⚖️ ميزان المراجعة"], ["is", "📈 قائمة الدخل"], ["st", "📒 كشف حساب"], ["vat", "🧾 إقرار الضريبة"]];
+    ov.innerHTML = '<div class="modal" style="max-width:1000px;width:97%;max-height:92vh;overflow:auto">' +
+      '<h3>📑 التقارير المحاسبية</h3>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">' + tabs.map((t) => '<button type="button" class="btn gray" data-rptab="' + t[0] + '">' + t[1] + "</button>").join("") + "</div>" +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0"><label>من:</label><input type="date" id="rpFrom" class="inp" value="' + esc(RP.from) + '"><label>إلى:</label><input type="date" id="rpTo" class="inp" value="' + esc(RP.to) + '">' +
+      '<span id="rpAccBox" hidden><label>الحساب:</label> <select id="rpAcc" class="inp" style="min-width:240px"></select></span></div>' +
+      '<div id="rpTitle" style="font-weight:700;margin:6px 0"></div><div style="overflow:auto"><div id="rpBody"></div></div><div id="rpNote" style="margin:8px 0;font-size:13px"></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn green" id="rpXls">📥 Excel</button><button type="button" class="btn sky" id="rpPrn">🖨️ طباعة / PDF</button><button type="button" class="btn gray" id="rpClose">إغلاق</button></div></div>';
+    document.body.appendChild(ov);
+    const sel = ov.querySelector("#rpAcc");
+    rpStmtAccounts().forEach((a) => { const o = document.createElement("option"); o.value = a.id; o.textContent = (a.code || "") + " — " + (a.nameAr || ""); sel.appendChild(o); });
+    if (RP.acc) sel.value = RP.acc;
+    const chg = () => {
+      const f = ov.querySelector("#rpFrom").value, t = ov.querySelector("#rpTo").value;
+      if (f && t && f > t) { toast("تاريخ البداية بعد تاريخ النهاية — صحّح الفترة.", "warning"); return; }
+      RP.from = f; RP.to = t; RP.acc = sel.value; rpRender();
+    };
+    ov.querySelector("#rpFrom").addEventListener("change", chg); ov.querySelector("#rpTo").addEventListener("change", chg); sel.addEventListener("change", chg);
+    ov.querySelectorAll("[data-rptab]").forEach((b) => b.addEventListener("click", () => { RP.tab = b.getAttribute("data-rptab"); rpRender(); }));
+    ov.querySelector("#rpXls").addEventListener("click", () => { rpExcel().catch((e) => toast("فشل التصدير: " + (e && e.message || e), "error")); });
+    ov.querySelector("#rpPrn").addEventListener("click", rpPrint);
+    ov.querySelector("#rpClose").addEventListener("click", () => ov.remove());
+    rpRender();
+  }
+  function rpInit() {
+    try {
+      [["#viewBalance .view-actions", "btnAccRepBal"], ["#viewGlLedger .view-actions", "btnAccRepGl"], ["#viewSalesTax .view-actions", "btnAccRepVat"]].forEach((x, i) => {
+        const bar = document.querySelector(x[0]);
+        if (!bar || document.getElementById(x[1])) return;
+        const b = document.createElement("button");
+        b.id = x[1]; b.type = "button"; b.className = "btn teal"; b.textContent = "📑 التقارير المحاسبية";
+        b.addEventListener("click", () => rpOpen(i === 2 ? "vat" : null));
+        bar.appendChild(b);
+      });
+    } catch (e) { }
+    try { window.MZ_REPORTS = { tb: rpModelTB, is: rpModelIS, st: rpModelST, vat: rpModelVAT, state: RP }; } catch (e) { }
+  }
+
   /* ================== الجدول ================== */
   function renderTable() {
     recalculateCustomerBalances();
@@ -28318,6 +28581,7 @@ id: nextVoucherId(),
 
     $("#btnAddCustomer").addEventListener("click", () => openAddEdit(null));
     waInit();
+    rpInit();
     $("#btnPayCustDebt").addEventListener("click", () => openPayDebt(null));
     $("#txtCustomerSearch").addEventListener("input", renderTable);
 
