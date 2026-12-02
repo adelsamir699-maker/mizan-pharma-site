@@ -6242,8 +6242,10 @@ function saveSettings() {
     const agg = rpAgg(RP.from, RP.to);
     const rows = [];
     const tot = { od: 0, oc: 0, d: 0, c: 0, cd: 0, cc: 0 };
-    Object.keys(agg).map((id) => rpAccById(id)).filter(Boolean).sort(rpCodeCmp).forEach((a) => {
+    let unmapped = 0;
+    Object.keys(agg).map((id) => rpAccById(id) || { id: id, code: "؟", nameAr: "⚠️ حساب غير موجود في الدليل (رقم " + id + ")", type: "?" }).sort(rpCodeCmp).forEach((a) => {
       const e = agg[a.id];
+      if (a.type === "?") unmapped++;
       const open = rpR(e.od - e.oc), close = rpR(open + e.d - e.c);
       if (!rpR(e.od) && !rpR(e.oc) && !rpR(e.d) && !rpR(e.c)) return;
       const r = { od: open > 0 ? open : 0, oc: open < 0 ? -open : 0, d: rpR(e.d), c: rpR(e.c), cd: close > 0 ? close : 0, cc: close < 0 ? -close : 0 };
@@ -6256,7 +6258,7 @@ function saveSettings() {
       key: "tb", title: "ميزان المراجعة", sheet: "ميزان المراجعة",
       head: ["الكود", "الحساب", "افتتاحي مدين", "افتتاحي دائن", "حركة مدين", "حركة دائن", "ختامي مدين", "ختامي دائن"],
       widths: [12, 36, 15, 15, 15, 15, 15, 15], numFrom: 2, rows: rows, tot: tot, ok: okOpen && okMove && okClose,
-      note: (okOpen && okMove && okClose) ? "✓ الميزان متوازن: إجمالي المدين = إجمالي الدائن (افتتاحي وحركة وختامي)." :
+      note: (okOpen && okMove && okClose) ? "✓ الميزان متوازن: إجمالي المدين = إجمالي الدائن (افتتاحي وحركة وختامي)." + (unmapped ? " (فيه " + unmapped + " سطر على حساب مش موجود في الدليل — ظاهر بعلامة ⚠️)" : "") :
         "⚠️ الميزان غير متوازن — فرق الافتتاحي " + fmt(rpR(tot.od - tot.oc)) + " | الحركة " + fmt(rpR(tot.d - tot.c)) + " | الختامي " + fmt(rpR(tot.cd - tot.cc)) + " ج.م. راجع القيود."
     };
   }
