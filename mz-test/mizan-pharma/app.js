@@ -4885,7 +4885,7 @@ function saveSettings() {
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { } }, 5000);
       } catch (e) { }
-      window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank");
+      window.open(waInvUrl(inv, text), "_blank");
       try { addActivity("مشاركة PDF", title + " (تنزيل + واتس)"); } catch (e) { }
       toast("PDF اتنزّل على جهازك — واتس فتح برسالة، ابعت الملف من ملفات التنزيلة.", "success");
     } catch (e) {
@@ -6055,6 +6055,151 @@ function saveSettings() {
       })
       .catch(() => { dashActAt = Date.now(); })
       .then(() => { dashActBusy = false; });
+  }
+
+  /* ================== 📲 بناء 330: واتساب للعملاء (تذكير مديونية + فاتورة لرقم العميل) ==================
+     wa.me فقط — ما فيش إرسال تلقائي: كل رسالة بتتفتح في واتساب وصاحب الجهاز هو اللي يدوس «إرسال».
+     الرقم: 01xxxxxxxxx أو +20… أو 0020… أو بأرقام عربية ⇒ 20xxxxxxxxxx. عميل بلا رقم صالح: بيتخطّى بوضوح. */
+  const WA_TPL_DEFAULT = "السلام عليكم {الاسم}،\nتذكير ودّي من {الشركة}: رصيدك المستحق حتى {التاريخ} هو {المبلغ} ج.م.\nنشكر تعاملكم معنا 🌸";
+  const WA_TPL_KEY = "mizan_wa_tpl";
+  function waNormPhone(raw) {
+    let s = String(raw == null ? "" : raw);
+    s = s.replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
+    s = s.replace(/[^\d+]/g, "");
+    if (!s) return "";
+    if (s.charAt(0) === "+") s = s.slice(1);
+    s = s.replace(/^00/, "");
+    if (/^200(1[0125]\d{8})$/.test(s)) return "20" + s.slice(3);   // +2001012345678 (صفر زيادة)
+    if (/^20(1[0125]\d{8})$/.test(s)) return s;                    // 201012345678
+    if (/^01[0125]\d{8}$/.test(s)) return "20" + s.slice(1);       // 01012345678
+    if (/^1[0125]\d{8}$/.test(s)) return "20" + s;                 // 1012345678
+    if (/^20[2-9]\d{7,8}$/.test(s)) return s;                      // أرضي بكود دولة
+    if (/^0[2-9]\d{7,8}$/.test(s)) return "20" + s.slice(1);       // أرضي 02/03/0xx
+    if (/^[3-9]\d{9,14}$/.test(s) && s.slice(0, 2) !== "20") return s;   // رقم دولي تاني (كود دولة + رقم)
+    if (/^2[1-9]\d{9,13}$/.test(s)) return s;                      // دولي يبدأ بـ 2x غير مصر
+    return "";
+  }
+  function waCustPhone(c) {
+    if (!c) return "";
+    return waNormPhone(c.phone) || waNormPhone(c.secondaryPhone) || waNormPhone(c.walletPhone) || "";
+  }
+  function waTplGet() {
+    try { const v = localStorage.getItem(WA_TPL_KEY); if (v && v.trim()) return v; } catch (e) { }
+    return WA_TPL_DEFAULT;
+  }
+  function waFill(tpl, c) {
+    return String(tpl || WA_TPL_DEFAULT)
+      .replace(/\{الاسم\}/g, (c && c.nameAr) || "")
+      .replace(/\{الشركة\}/g, invOrgName())
+      .replace(/\{المبلغ\}/g, fmt(c ? c.currentBalance : 0))
+      .replace(/\{التاريخ\}/g, todayISO());
+  }
+  function waUrl(num, text) { return "https://wa.me/" + num + "?text=" + encodeURIComponent(text); }
+  // فاتورة مبيعات: لو العميل ليه رقم صالح بنفتح محادثته هو، وإلا الاختيار العادي (بلا رقم)
+  function waInvUrl(inv, text) {
+    try {
+      const cid = inv && (inv.customerId != null ? inv.customerId : inv.custId);
+      if (cid != null) {
+        const c = (customers || []).find((x) => String(x.id) === String(cid));
+        const num = c && !c.protected ? waCustPhone(c) : "";
+        if (num) return waUrl(num, text);
+      }
+    } catch (e) { }
+    return "https://wa.me/?text=" + encodeURIComponent(text);
+  }
+  function waCanSaveOrgTpl() {
+    try { return !!(typeof isCompanyOwnerAcct === "function" && (isCompanyOwnerAcct() || (currentAcct() && currentAcct().is_superadmin))); } catch (e) { return false; }
+  }
+  function waOpenDialog(only) {
+    const old = document.getElementById("mWaRem"); if (old) old.remove();
+    const ov = document.createElement("div");
+    ov.className = "modal-overlay"; ov.id = "mWaRem";
+    let list;
+    try { recalculateCustomerBalances(); } catch (e) { }
+    if (only) list = [only];
+    else list = (customers || []).filter((c) => !c.protected && c.code !== "1" && !(c.nameAr && c.nameAr.includes("العميل النقدي")) && Number(c.currentBalance) > 0.005)
+      .sort((a, b) => Number(b.currentBalance) - Number(a.currentBalance));
+    const sent = {};
+    ov.innerHTML = '<div class="modal m560" style="max-width:640px;width:96%;max-height:90vh;overflow:auto">' +
+      '<h3>📲 ' + (only ? "رسالة واتساب للعميل" : "تذكير المديونين بالواتساب") + '</h3>' +
+      '<p class="login-sub">الرسالة بتتفتح في واتساب وإنت اللي بتدوس «إرسال» — مفيش أي إرسال تلقائي. تقدر تعدّل النص قبل ما تبدأ.</p>' +
+      '<label class="login-sub">نص الرسالة (بدائل: {الاسم} {الشركة} {المبلغ} {التاريخ}):</label>' +
+      '<textarea id="waTpl" rows="5" style="width:100%;box-sizing:border-box;padding:8px;border-radius:8px"></textarea>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">' +
+      '<button class="btn sky" type="button" id="waTplSave">💾 حفظ كقالب' + (waCanSaveOrgTpl() ? " للشركة" : " على الجهاز ده") + '</button>' +
+      '<button class="btn gray" type="button" id="waTplReset">↩️ القالب الافتراضي</button></div>' +
+      '<div id="waSummary" class="login-sub" style="margin-bottom:6px"></div>' +
+      '<div style="overflow:auto"><table class="tbl" style="width:100%"><thead><tr><th>العميل</th><th>الرقم</th><th>المستحق</th><th></th></tr></thead><tbody id="waRows"></tbody></table></div>' +
+      '<div style="margin-top:10px"><button class="btn gray" type="button" id="waClose">إغلاق</button></div></div>';
+    document.body.appendChild(ov);
+    const ta = ov.querySelector("#waTpl"); ta.value = waTplGet();
+    const rows = ov.querySelector("#waRows");
+    let noPhone = 0;
+    list.forEach((c) => {
+      const num = waCustPhone(c);
+      if (!num) noPhone++;
+      const tr = document.createElement("tr");
+      tr.innerHTML = "<td>" + esc(c.nameAr) + "</td><td dir='ltr'>" + (num ? esc("+" + num) : '<span style="color:#b42318">بدون رقم صالح</span>') + "</td>" +
+        "<td>" + fmt(c.currentBalance) + " ج.م</td><td></td>";
+      const td = tr.lastChild;
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn small green";
+      b.textContent = num ? "📲 واتساب" : "—";
+      b.disabled = !num;
+      b.addEventListener("click", () => {
+        const url = waUrl(num, waFill(ta.value, c));
+        window.open(url, "_blank", "noopener");
+        sent[c.id] = true; b.textContent = "✔ اتفتح";
+        try { addActivity("تذكير واتساب", c.nameAr + " — " + fmt(c.currentBalance) + " ج.م"); } catch (e) { }
+      });
+      td.appendChild(b);
+      rows.appendChild(tr);
+    });
+    ov.querySelector("#waSummary").textContent = list.length
+      ? ("عدد العملاء: " + list.length + (noPhone ? " — منهم " + noPhone + " بدون رقم واتساب صالح (متخطّين، عدّل رقمهم من بياناتهم)" : ""))
+      : "مفيش عملاء عليهم مديونية دلوقتي.";
+    if (only && Number(only.currentBalance) <= 0.005) ov.querySelector("#waSummary").textContent += " — العميل ده مفيش عليه مديونية دلوقتي، عدّل النص قبل الإرسال.";
+    ov.querySelector("#waClose").addEventListener("click", () => ov.remove());
+    ov.querySelector("#waTplReset").addEventListener("click", () => { ta.value = WA_TPL_DEFAULT; });
+    ov.querySelector("#waTplSave").addEventListener("click", () => {
+      const v = ta.value.trim();
+      if (!v) { toast("النص فاضي", "warning"); return; }
+      try { localStorage.setItem(WA_TPL_KEY, v); } catch (e) { }
+      if (waCanSaveOrgTpl() && A && A.online && window.DATA && DATA.saveClientSett) {
+        DATA.saveClientSett({ org: { settings: { waTpl: v } } }).then(() => toast("اتحفظ القالب للشركة كلها 💾", "ok")).catch(() => toast("اتحفظ على الجهاز ده بس (السحابة مش متاحة)", "warning"));
+      } else toast("اتحفظ القالب على الجهاز ده 💾", "ok");
+    });
+    // قالب الشركة (لو المالك حفظ واحد) — بيحل محل الافتراضي بس، مش محل اللي الجهاز حافظه
+    try {
+      if (A && A.online && window.DATA && DATA.clientSett) {
+        DATA.clientSett().then((p) => {
+          const st = p && p.org && p.org.settings;
+          let hasLocal = false; try { hasLocal = !!localStorage.getItem(WA_TPL_KEY); } catch (e) { }
+          if (st && st.waTpl && !hasLocal && ta.isConnected && ta.value === WA_TPL_DEFAULT) ta.value = String(st.waTpl);
+        }).catch(() => { });
+      }
+    } catch (e) { }
+  }
+  function waInit() {
+    try {
+      if (document.getElementById("btnWaRemind")) return;
+      const bar = document.querySelector("#viewCustomers .view-actions");
+      if (bar) {
+        const b = document.createElement("button");
+        b.id = "btnWaRemind"; b.type = "button"; b.className = "btn teal";
+        b.textContent = "📲 تذكير المديونين";
+        b.addEventListener("click", () => waOpenDialog(null));
+        bar.appendChild(b);
+      }
+      const ab = document.querySelector("#mActionsBox .act-btns");
+      if (ab) {
+        const b2 = document.createElement("button");
+        b2.id = "actWaRem"; b2.type = "button"; b2.className = "btn green act-row2";
+        b2.textContent = "📲 رسالة واتساب للعميل";
+        b2.addEventListener("click", () => { if (actionsCust) waOpenDialog(actionsCust); });
+        ab.appendChild(b2);
+      }
+    } catch (e) { }
   }
 
   /* ================== الجدول ================== */
@@ -28172,6 +28317,7 @@ id: nextVoucherId(),
     $("#btnRefresh").addEventListener("click", renderDashboard);
 
     $("#btnAddCustomer").addEventListener("click", () => openAddEdit(null));
+    waInit();
     $("#btnPayCustDebt").addEventListener("click", () => openPayDebt(null));
     $("#txtCustomerSearch").addEventListener("input", renderTable);
 
