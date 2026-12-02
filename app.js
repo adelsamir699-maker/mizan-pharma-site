@@ -700,6 +700,15 @@
   let users = [];
   let vouchers = [];
   // 🧱 بناء 186: «أرضية» الأرقام — أعلى رقم مستخدم في السندات/القيود (ما يتعادش استخدامه)
+  const NB_BLOCK = 1000000;
+  const NB_MAX_CODE = 998;
+  const NB_SPARE_BLOCK = 998;   // حساب بلا كود بعد التفعيل: أي حاجة غير الفواتير بتاخد من هنا بدل ما تتصادم
+  const NB_GATED_KINDS = { sales: 1, purchases: 1, saleReturns: 1, purchaseReturns: 1 };
+  const NB_GATED_VIEWS = { sales: 1, purchases: 1, returns: 1, vanSales: 1 };
+  const LS_NB = "mizan_numblocks_v1";
+  let NB_BLK_FLOORS = {};       // "kind@block" -> آخر رقم محجوز (max فقط) — بيتزامن مع idFloors.blk
+  let NB_LOADED = {};           // orgId -> اتحمّل من السحابة
+  let NB_CFG_MEM = null, NB_CFG_ORG = "";
   let VOU_ID_FLOOR = 0;
   let JRN_ID_FLOOR = 0;
   // 🧱 بناء 199: أرضيات أرقام حركات الطرف كمان (customer_txs/supplier_txs بتُرفع للسحابة
@@ -3977,16 +3986,16 @@ function saveSettings() {
   // «أكبر رقم موجود + 1» بلا حجز، فجهازان أوفلاين يولّدوا نفس الرقم ⇒ نفس الـuuid ⇒ صف يمسح
   // التاني صامتًا. والحجز بيتبعت للسحابة فورًا (بلا تأجيل 1.2 ثانية) عشان الجهاز التاني يشوفه.
   function nextTxId() {
-    const id = Math.max(TX_ID_FLOOR, rowsMaxId(txs)) + 1;
-    TX_ID_FLOOR = id;
+    const id = nbAlloc("tx", txs, TX_ID_FLOOR);
+    if (id < NB_BLOCK) TX_ID_FLOOR = Math.max(TX_ID_FLOOR, id);
     idFloorsPersist();
     idFloorsPush(true);
     return id;
   }
   // حركات الموردين لها مساحة أرقام مستقلة ⇒ أرضية مستقلة
   function nextSupplierTxId() {
-    const id = Math.max(STX_ID_FLOOR, rowsMaxId(supplierTxs)) + 1;
-    STX_ID_FLOOR = id;
+    const id = nbAlloc("stx", supplierTxs, STX_ID_FLOOR);
+    if (id < NB_BLOCK) STX_ID_FLOOR = Math.max(STX_ID_FLOOR, id);
     idFloorsPersist();
     idFloorsPush(true);
     return id;
@@ -5663,6 +5672,15 @@ function saveSettings() {
 
   function showView(name, opts) {
     opts = opts || {};
+    // 🔢 بناء 329: شاشات الفواتير مقفولة على حساب بلا نطاق أرقام (بعد ما المالك يفعّل الترقيم لكل حساب)
+    if (NB_GATED_VIEWS[name]) {
+      const _o = nbOrgId();
+      if (_o && A.online && !NB_LOADED[_o] && !nbCfg()) {
+        nbPull().then(function () { showView(name, opts); });
+        return;
+      }
+      if (nbBlocked()) { nbBlockedDialog(); return; }
+    }
     const prevView = ownerCurrentView;
     if (opts.history !== false && prevView && prevView !== name) {
       viewBackStack.push({ name: prevView, at: Date.now() });
@@ -5807,7 +5825,7 @@ function saveSettings() {
     if (name === "users") renderUsers();
     if (name === "audit") renderAudit();
     if (name === "settings") loadSettingsForm();
-    if (name === "clientSettings") loadClientSettingsForm();
+    if (name === "clientSettings") { loadClientSettingsForm(); try { renderNbBox(); } catch (e) { } }
     // 🆕 بناء 119: كان الشرط بيقرأ window.refreshPresenceCard (محدّتش معروفة) ⇒ السطر
     // ده كان ما ينفّذش حاجة. الدالتين في نفس النطاق، فنناديهم على طول.
     if (name === "admin") { startPresenceView(); refreshPresenceCard(); }
@@ -10220,6 +10238,7 @@ function saveSettings() {
   }
   /* رقم المستخدم (٣ خانات) — ثابت لكل اسم دخول على الجهاز: أول استعمال يخصص ترقيم فارغ يتسق. */
   function invUserNo() {
+    try { if (nbActive()) { const c = nbMyCode(); return ("000" + (c || 999)).slice(-3); } } catch (e) { }
     let uname = "";
     try {
       const DE = window.DATA || {};
@@ -22155,10 +22174,10 @@ id: nextVoucherId(),
   //   __jrnLastId = آخر id قيد اتولّد، عشان رقم «JRN-####» يطابق id القيد (مش طول المصفوفة).
   let __jrnLastId = 0;
   function nextJournalId() {
-    const id = Math.max(JRN_ID_FLOOR, journalEntries.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0)) + 1;
+    const id = nbAlloc("journal", journalEntries, JRN_ID_FLOOR);
     __jrnLastId = id;
     // 🧱 بناء 256 (#4): حجز فوري + دفع الأرضية للسحابة فورًا (نفس علاج nextTxId).
-    JRN_ID_FLOOR = id;
+    if (id < NB_BLOCK) JRN_ID_FLOOR = Math.max(JRN_ID_FLOOR, id);
     idFloorsPersist();
     idFloorsPush(true);
     return id;
@@ -22256,9 +22275,9 @@ id: nextVoucherId(),
     return { dropped: drop.length, renumbered: renumbered, fixed: fixedAccs.length };
   }
   function nextVoucherId() {
-    const id = Math.max(VOU_ID_FLOOR, vouchers.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0)) + 1;
+    const id = nbAlloc("voucher", vouchers, VOU_ID_FLOOR);
     // 🧱 بناء 256 (#4): حجز فوري + دفع الأرضية للسحابة فورًا.
-    VOU_ID_FLOOR = id;
+    if (id < NB_BLOCK) VOU_ID_FLOOR = Math.max(VOU_ID_FLOOR, id);
     idFloorsPersist();
     idFloorsPush(true);
     return id;
@@ -22291,10 +22310,296 @@ id: nextVoucherId(),
   // رقم محلي جديد + **حجزه فورًا** في الأرضية: حتى لو السطر ما اتحفظش (رفض/إلغاء)
   // الرقم ما بيرجعش يتولّد تاني ويكتب فوق صف سحابي قديم.
   // `floorMin` = رقم محجوز لكيان نظامي (مثال: id=1 للعميل/المورد النقدي).
-  function idFloorTake(kind, rows, floorMin) {
-    const base = Math.max(xFloorOf(kind), rowsMaxId(rows), Number(floorMin) || 0);
+  /* 🔢 بناء 329: ترقيم لكل حساب (نطاق أرقام يحدده المالك).
+     كل حساب له كود 1..998؛ الكود N يملك الأرقام من (N-1)×1,000,000+1 لحد N×1,000,000-1 في كل الجداول.
+     المالك (كود 1) = نفس الأرقام الحالية 1..999,999 ⇒ الشركة اللي فيها حساب واحد ما بيتغير فيها أي حاجة.
+     التخصيص بيتحفظ في organizations.settings.numBlocks (نفس مكان idFloors) ومعاه نسخة محلية.
+     التفعيل بيبقى بضغطة المالك: قبلها الشركة شغالة بالترقيم القديم بالظبط (ما حدش يتقفل فجأة). */
+  function nbOrgId() { try { return (window.DATA && DATA.orgId && DATA.orgId()) || ""; } catch (e) { return ""; } }
+  function nbCfg() {
+    const org = nbOrgId();
+    if (!org) return null;
+    if (NB_CFG_ORG !== org) {
+      NB_CFG_ORG = org; NB_CFG_MEM = null;
+      try { const all = JSON.parse(localStorage.getItem(LS_NB) || "{}") || {}; NB_CFG_MEM = all[org] || null; } catch (e) { }
+    }
+    return NB_CFG_MEM;
+  }
+  function nbApplyCfg(cfg, persist) {
+    const org = nbOrgId();
+    if (!org) return;
+    NB_CFG_ORG = org;
+    NB_CFG_MEM = (cfg && typeof cfg === "object" && cfg.active === true && cfg.map && typeof cfg.map === "object") ? cfg : null;
+    NB_LOADED[org] = true;
+    if (persist !== false) {
+      try {
+        const all = JSON.parse(localStorage.getItem(LS_NB) || "{}") || {};
+        if (NB_CFG_MEM) all[org] = NB_CFG_MEM; else delete all[org];
+        localStorage.setItem(LS_NB, JSON.stringify(all));
+      } catch (e) { }
+    }
+  }
+  function nbActive() { return !!nbCfg(); }
+  function nbUserKey() {
+    let uname = "";
+    try {
+      const DE = window.DATA || {};
+      const a = currentAcct() || {};
+      const p = (DE.me && DE.me()) || (DE.getProfile && DE.getProfile()) || {};
+      uname = a.username || p.username || a.full_name || p.full_name || "";
+      if (!uname && DE.email && DE.email()) uname = String(DE.email()).replace(/@mizan\.app$/i, "");
+    } catch (e) { }
+    return String(uname || "").trim().toLowerCase();
+  }
+  function nbDevId() { try { return (window.DATA && DATA.deviceId && DATA.deviceId()) || ""; } catch (e) { return ""; } }
+  function nbDevSettKey(id) { return "nbdev_" + String(id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 48); }
+  function nbUA() {
+    try {
+      const u = navigator.userAgent || "";
+      const os = /Android/i.test(u) ? "Android" : /iPhone|iPad|iOS/i.test(u) ? "iOS" : /Windows/i.test(u) ? "Windows" : /Mac OS/i.test(u) ? "Mac" : /Linux/i.test(u) ? "Linux" : "جهاز";
+      const br = /Edg\//.test(u) ? "Edge" : /Chrome\//.test(u) ? "Chrome" : /Firefox\//.test(u) ? "Firefox" : /Safari\//.test(u) ? "Safari" : "";
+      return os + (br ? " / " + br : "");
+    } catch (e) { return ""; }
+  }
+  /* كل جهاز بيسجّل نفسه تحت مفتاحه هو (nbdev_<id>) في إعدادات الشركة — مفيش جهازين بيكتبوا نفس المفتاح.
+     المالك بيشوف الأجهزة دي ويدّي كل جهاز كود. التسجيل مرة يوميًا أو لما يتغيّر آخر مستخدم. */
+  function nbRegisterDevice(force) {
+    try {
+      if (!(A.online && window.DATA && DATA.saveClientSett)) return;
+      const id = nbDevId(), org = nbOrgId();
+      if (!id || !org) return;
+      const user = nbUserKey();
+      const lsk = "mizan_nbreg:" + org + ":" + id;
+      let last = {}; try { last = JSON.parse(localStorage.getItem(lsk) || "{}") || {}; } catch (e) { }
+      const now = Date.now();
+      if (!force && last.u === user && now - (last.t || 0) < 86400000) return;
+      const o = {};
+      o[nbDevSettKey(id)] = { id: id, stamp: invDevStamp(), user: user, ua: nbUA(), seen: new Date().toISOString() };
+      Promise.resolve(DATA.saveClientSett({ org: { settings: o } })).then(function () {
+        try { localStorage.setItem(lsk, JSON.stringify({ u: user, t: now })); } catch (e) { }
+      }).catch(function () { });
+    } catch (e) { }
+  }
+  function nbCodeOf(userKey) {
+    const c = nbCfg();
+    if (!c) return 0;
+    const n = Number(c.map[userKey]) || 0;
+    return (n >= 1 && n <= NB_MAX_CODE) ? Math.floor(n) : 0;
+  }
+  function nbMyCode() { return nbCodeOf(nbDevId()); }
+  function nbBlocked() { return nbActive() && !nbMyCode(); }
+  function nbBlockNow() {
+    if (!nbActive()) return 0;
+    const c = nbMyCode();
+    return c ? (c - 1) : NB_SPARE_BLOCK;
+  }
+  function nbBlockedMsg() {
+    let st = ""; try { st = invDevStamp(); } catch (e) { }
+    return "الجهاز ده لسه ماتحددلوش نطاق أرقام. اطلب من صاحب الشركة يحدده من «إعدادات مؤسستك ← نطاق أرقام الأجهزة» (رمز الجهاز: " + st + ")، وبعدها تقدر تفتح شاشات الفواتير.";
+  }
+  function nbBlockedDialog() {
+    try {
+      let ov = document.getElementById("mNbBlocked");
+      if (!ov) {
+        ov = document.createElement("div");
+        ov.className = "modal-overlay"; ov.id = "mNbBlocked"; ov.hidden = true;
+        ov.innerHTML = '<div class="modal"><h3>🔢 نطاق الأرقام غير محدد</h3><p id="mNbBlockedMsg" style="line-height:1.9"></p>' +
+          '<div style="text-align:left;margin-top:10px"><button type="button" class="btn" id="mNbBlockedOk">تمام</button></div></div>';
+        document.body.appendChild(ov);
+        ov.addEventListener("click", function (e) { if (e.target === ov) ov.hidden = true; });
+        ov.querySelector("#mNbBlockedOk").addEventListener("click", function () { ov.hidden = true; });
+      }
+      ov.querySelector("#mNbBlockedMsg").textContent = nbBlockedMsg();
+      ov.hidden = false;
+    } catch (e) { try { toast(nbBlockedMsg(), "error"); } catch (e2) { } }
+  }
+  function nbFloorGet(kind, blk) { return Number(NB_BLK_FLOORS[kind + "@" + blk]) || 0; }
+  function nbFloorSet(kind, blk, n) {
+    const k = kind + "@" + blk;
+    if (n > (Number(NB_BLK_FLOORS[k]) || 0)) NB_BLK_FLOORS[k] = n;
+  }
+  function nbBlkFloorsMerge(src) {
+    const s = src || {};
+    Object.keys(s).forEach(function (k) {
+      const n = Number(s[k]) || 0;
+      if (n > (Number(NB_BLK_FLOORS[k]) || 0)) NB_BLK_FLOORS[k] = n;
+    });
+  }
+  function nbMaxIn(rows, lo, hi) {
+    let m = 0;
+    (rows || []).forEach(function (x) { const n = Number(x && x.id) || 0; if (n > lo && n < hi && n > m) m = n; });
+    return m;
+  }
+  function nbWarnIf(used) {
+    try {
+      if (used < NB_BLOCK * 0.8) return;
+      const code = nbMyCode() || 999;
+      const key = "mizan_nbwarn:" + code + ":" + new Date().toISOString().slice(0, 10);
+      if (localStorage.getItem(key)) return;
+      localStorage.setItem(key, "1");
+      toast("⚠️ نطاق أرقام الجهاز ده استُخدم " + Math.round(used * 100 / NB_BLOCK) + "% — اطلب من صاحب الشركة يوسّعه قبل ما يخلص.", "warning");
+    } catch (e) { }
+  }
+  /* المُولِّد الوحيد لأرقام الصفوف: بياخد من نطاق الحساب الحالي بس، وبيحجز الرقم فورًا */
+  function nbAlloc(kind, rows, scalarFloor, floorMin) {
+    if (NB_GATED_KINDS[kind] && nbBlocked()) {
+      try { nbBlockedDialog(); } catch (e) { }
+      throw new Error("نطاق الأرقام غير محدد لهذا الجهاز");
+    }
+    const blk = nbBlockNow();
+    const lo = blk * NB_BLOCK, hi = lo + NB_BLOCK;
+    let base = Math.max(nbFloorGet(kind, blk), nbMaxIn(rows, lo, hi));
+    if (blk === 0) {
+      const sf = Number(scalarFloor) || 0;
+      if (sf > 0 && sf < hi) base = Math.max(base, sf);
+      base = Math.max(base, Number(floorMin) || 0);
+    }
+    if (base < lo) base = lo;
     const n = base + 1;
-    X_ID_FLOOR[kind] = Math.max(xFloorOf(kind), n);
+    if (n >= hi) {
+      try { toast("🛑 نطاق أرقام الجهاز ده خلص. اطلب من صاحب الشركة يحدد له نطاق جديد.", "error"); } catch (e) { }
+      throw new Error("نطاق الأرقام خلص");
+    }
+    nbFloorSet(kind, blk, n);
+    nbWarnIf(n - lo);
+    return n;
+  }
+  function nbPull() {
+    if (!(window.DATA && DATA.clientSett)) return Promise.resolve(false);
+    return DATA.clientSett().then(function (p) {
+      const st = p && p.org && p.org.settings;
+      nbApplyCfg(st && st.numBlocks ? st.numBlocks : null);
+      return true;
+    }).catch(function () { return false; });
+  }
+
+  function fmtInt(n) { return Number(n).toLocaleString("en-US"); }
+  /* 🔢 بناء 329: شاشة المالك «نطاق أرقام الأجهزة» (داخل إعدادات مؤسستك) — كود لكل جهاز زي أودو */
+  function nbUsedPct(code) {
+    const blk = code - 1, lo = blk * NB_BLOCK, hi = lo + NB_BLOCK;
+    let m = 0;
+    [sales, purchases, saleReturns, purchaseReturns, txs, supplierTxs, vouchers, journalEntries].forEach(function (rows) {
+      const n = nbMaxIn(rows, lo, hi); if (n > m) m = n - lo;
+    });
+    return m ? Math.max(0.01, m * 100 / NB_BLOCK) : 0;
+  }
+  function nbReadDevices(st) {
+    const out = [];
+    Object.keys(st || {}).forEach(function (k) {
+      if (k.indexOf("nbdev_") !== 0) return;
+      const r = st[k];
+      if (r && typeof r === "object" && r.id) out.push(r);
+    });
+    const me = nbDevId();
+    if (me && !out.some(function (d) { return d.id === me; })) {
+      out.push({ id: me, stamp: invDevStamp(), user: nbUserKey(), ua: nbUA(), seen: new Date().toISOString() });
+    }
+    out.sort(function (a, b) { return String(b.seen || "").localeCompare(String(a.seen || "")); });
+    return out;
+  }
+  function renderNbBox() {
+    const box = document.getElementById("nbBox");
+    if (!box) return;
+    let p = null; try { p = DATA.getProfile && DATA.getProfile(); } catch (e) { }
+    if (!isOrgAdmin(p)) { box.hidden = true; return; }
+    box.hidden = false;
+    const st = document.getElementById("nbStatus"), lst = document.getElementById("nbList");
+    const act = document.getElementById("nbActions");
+    st.textContent = "جارٍ تحميل الأجهزة...";
+    lst.innerHTML = ""; act.innerHTML = "";
+    try { nbRegisterDevice(true); } catch (e) { }
+    nbPull().then(function () {
+      return DATA.clientSett();
+    }).then(function (pl) {
+      const sett = (pl && pl.org && pl.org.settings) || {};
+      const devs = nbReadDevices(sett);
+      const cfg = nbCfg();
+      const on = !!cfg;
+      const me = nbDevId();
+      st.innerHTML = on
+        ? "✅ <b>الترقيم لكل جهاز مفعّل.</b> أي جهاز بلا رقم هنا ما يقدرش يفتح شاشات الفواتير. الجهاز الجديد بيظهر في القائمة أول ما يتفتح عليه البرنامج."
+        : (devs.length > 1
+          ? "⚪ <b>غير مفعّل</b> — الشركة شغالة بالترقيم القديم. عندك " + devs.length + " أجهزة، فاضغط «تعيين تلقائي» ثم «حفظ وتفعيل» عشان كل جهاز ياخد نطاق أرقام لوحده ومفيش تصادم."
+          : "ℹ️ عندك جهاز واحد بس — بياخد كل الأرقام تلقائيًا ومفيش حاجة تتظبط. لو فتحت البرنامج على جهاز تاني هيظهر هنا.");
+      if (!on && devs.length <= 1) { lst.innerHTML = ""; return; }
+      let h = '<div style="overflow:auto"><table class="data-table"><thead><tr><th>الجهاز</th><th>الاسم (اختياري)</th><th>رمز</th><th>آخر مستخدم</th><th>آخر ظهور</th><th>رقم النطاق (1–' + NB_MAX_CODE + ')</th><th>الأرقام من</th><th>استُخدم (من بيانات الجهاز ده)</th></tr></thead><tbody>';
+      devs.forEach(function (d) {
+        const c = on ? (Number(cfg.map[d.id]) || "") : "";
+        const nm = (on && cfg.names && cfg.names[d.id]) || "";
+        let seen = ""; try { seen = new Date(d.seen).toLocaleString("ar-EG"); } catch (e) { }
+        h += '<tr data-nb-dev="' + esc(d.id) + '"><td>' + esc(d.ua || "جهاز") + (d.id === me ? " <b>(هذا الجهاز)</b>" : "") + '</td>' +
+          '<td><input type="text" class="inp nb-name" maxlength="30" placeholder="مثال: كاشير الفرع" value="' + esc(nm) + '" style="width:130px"></td>' +
+          '<td><code>' + esc(d.stamp || "") + '</code></td><td>' + esc(d.user || "—") + '</td><td>' + esc(seen) + '</td>' +
+          '<td><input type="number" class="inp nb-code" min="1" max="' + NB_MAX_CODE + '" value="' + c + '" style="width:90px"></td>' +
+          '<td class="nb-from">' + (c ? fmtInt((c - 1) * NB_BLOCK + 1) : "—") + '</td><td>' + (c ? (nbUsedPct(c).toFixed(2) + "%") : "—") + "</td></tr>";
+      });
+      h += "</tbody></table></div>";
+      lst.innerHTML = h;
+      lst.querySelectorAll(".nb-code").forEach(function (inp) {
+        inp.addEventListener("input", function () {
+          const v = Number(inp.value) || 0;
+          inp.closest("tr").querySelector(".nb-from").textContent = v >= 1 && v <= NB_MAX_CODE ? fmtInt((v - 1) * NB_BLOCK + 1) : "—";
+        });
+      });
+      const bAuto = document.createElement("button");
+      bAuto.type = "button"; bAuto.className = "btn"; bAuto.textContent = "⚡ تعيين تلقائي";
+      bAuto.addEventListener("click", function () {
+        const used = {};
+        lst.querySelectorAll(".nb-code").forEach(function (inp) { const v = Number(inp.value) || 0; if (v) used[v] = 1; });
+        const rows = Array.prototype.slice.call(lst.querySelectorAll("tr[data-nb-dev]"));
+        // جهاز المالك (اللي فاتح الشاشة) = 1 = الأرقام الحالية
+        rows.forEach(function (tr) {
+          const inp = tr.querySelector(".nb-code");
+          if (tr.getAttribute("data-nb-dev") === me && !Number(inp.value) && !used[1]) { inp.value = 1; used[1] = 1; }
+        });
+        let n = 1;
+        rows.forEach(function (tr) {
+          const inp = tr.querySelector(".nb-code");
+          if (Number(inp.value)) return;
+          while (used[n]) n++;
+          inp.value = n; used[n] = 1;
+        });
+        lst.querySelectorAll(".nb-code").forEach(function (inp) { inp.dispatchEvent(new Event("input")); });
+      });
+      const bSave = document.createElement("button");
+      bSave.type = "button"; bSave.className = "btn green"; bSave.textContent = on ? "💾 حفظ" : "💾 حفظ وتفعيل";
+      bSave.addEventListener("click", function () {
+        const map = {}, names = {}, seen = {};
+        let bad = "", missing = 0;
+        lst.querySelectorAll("tr[data-nb-dev]").forEach(function (tr) {
+          const inp = tr.querySelector(".nb-code"); const id = tr.getAttribute("data-nb-dev");
+          const nmv = String(tr.querySelector(".nb-name").value || "").trim();
+          if (nmv) names[id] = nmv;
+          const raw = String(inp.value || "").trim();
+          if (!raw) { missing++; return; }
+          const v = Number(raw);
+          if (!(v >= 1 && v <= NB_MAX_CODE) || Math.floor(v) !== v) { bad = "الرقم لازم يكون عدد صحيح من 1 لـ " + NB_MAX_CODE; return; }
+          if (seen[v]) { bad = "الرقم " + v + " متكرر بين جهازين. كل جهاز لازم رقمه مختلف."; return; }
+          seen[v] = id; map[id] = v;
+        });
+        if (bad) { toast(bad, "error"); return; }
+        if (!Object.keys(map).length) { toast("اكتب رقم نطاق لجهاز واحد على الأقل (جهازك = 1).", "error"); return; }
+        let msg = on ? "حفظ أرقام النطاق؟" : "تفعيل الترقيم لكل جهاز؟\nمن بعدها أي جهاز بلا رقم نطاق ما يفتحش شاشات الفواتير، وأرقام المستندات الجديدة بتاخد من نطاق كل جهاز. الأرقام القديمة ما بتتغيّرش.";
+        if (missing) msg += "\n\n⚠️ " + missing + " جهاز بلا رقم — هيتمنع من الفواتير لحد ما تحدد له.";
+        if (!confirm(msg)) return;
+        const newCfg = { v: 2, active: true, map: map, names: names, at: new Date().toISOString() };
+        bSave.disabled = true;
+        DATA.saveClientSett({ org: { settings: { numBlocks: newCfg } } }).then(function () {
+          nbApplyCfg(newCfg, true);
+          try { addActivity("نطاق الأرقام", "المالك حدّث نطاق أرقام الأجهزة (" + Object.keys(map).length + " جهاز)."); } catch (e) { }
+          toast("اتحفظ نطاق الأرقام ✅", "success");
+          renderNbBox();
+        }).catch(function (e) { toast("فشل الحفظ: " + (e && e.message || e), "error"); bSave.disabled = false; });
+      });
+      act.appendChild(bAuto); act.appendChild(bSave);
+    }).catch(function (e) {
+      st.textContent = "تعذّر تحميل الأجهزة: " + (e && e.message || e);
+    });
+  }
+
+  function idFloorTake(kind, rows, floorMin) {
+    const n = nbAlloc(kind, rows, xFloorOf(kind), floorMin);
+    if (n < NB_BLOCK) X_ID_FLOOR[kind] = Math.max(xFloorOf(kind), n);
     idFloorsPersist();
     idFloorsPush(true);   // 🧱 بناء 256 (#4): الحجز بيتبعت للسحابة فورًا
     return n;
@@ -22302,6 +22607,7 @@ id: nextVoucherId(),
   // رفع «الأرضية» عند الحذف (قبل ما الرقم يتاح للتوليد تاني) + تثبيتها على القرص
   function bumpIdFloor(kind, id) {
     const n = Number(id) || 0;
+    try { if (n > 0) nbFloorSet(kind, Math.floor((n - 1) / NB_BLOCK), n); } catch (e) { }
     if (kind === "voucher") { if (n > VOU_ID_FLOOR) VOU_ID_FLOOR = n; }
     else if (kind === "tx") { if (n > TX_ID_FLOOR) TX_ID_FLOOR = n; }
     else if (kind === "stx") { if (n > STX_ID_FLOOR) STX_ID_FLOOR = n; }
@@ -22322,16 +22628,17 @@ id: nextVoucherId(),
     // 🧱 بناء 240: وعاء باقي الجداول (أرقامه من القرص/السحابة بس — المصفوفات بتترفع
     // في `idFloorTake` وقت التوليد، فالدالة دي ما بتقراش أي مصفوفة جديدة)
     xFloorsMerge(o.others);
+    try { nbBlkFloorsMerge(o.blk); } catch (e) { }
     __jrnLastId = Math.max(__jrnLastId, JRN_ID_FLOOR);
   }
   function idFloorsSave() {
-    try { localStorage.setItem(LS_ID_FLOORS, JSON.stringify({ vouchers: VOU_ID_FLOOR, journal: JRN_ID_FLOOR, txs: TX_ID_FLOOR, supplierTxs: STX_ID_FLOOR, others: X_ID_FLOOR })); } catch (e) { }
+    try { localStorage.setItem(LS_ID_FLOORS, JSON.stringify({ vouchers: VOU_ID_FLOOR, journal: JRN_ID_FLOOR, txs: TX_ID_FLOOR, supplierTxs: STX_ID_FLOOR, others: X_ID_FLOOR, blk: NB_BLK_FLOORS })); } catch (e) { }
     idFloorsPush();
   }
   // 🧾 بناء 201 (بند #13/٣): الأرضيات تتزامن بين الأجهزة عبر organizations.settings.idFloors
   //   (ترقية ٦٤) — دمج max فقط (الأرقام تزيد ومش بتنقص) ⇒ جهازان ما يكتبوش فوق بعض.
   let idFloorsPushTimer = null;
-  function idFloorsObj() { return { vouchers: VOU_ID_FLOOR, journal: JRN_ID_FLOOR, txs: TX_ID_FLOOR, supplierTxs: STX_ID_FLOOR, others: X_ID_FLOOR }; }
+  function idFloorsObj() { return { vouchers: VOU_ID_FLOOR, journal: JRN_ID_FLOOR, txs: TX_ID_FLOOR, supplierTxs: STX_ID_FLOOR, others: X_ID_FLOOR, blk: NB_BLK_FLOORS }; }
   function idFloorsPersist() {
     try { localStorage.setItem(LS_ID_FLOORS, JSON.stringify(idFloorsObj())); } catch (e) { }
   }
@@ -22342,6 +22649,7 @@ id: nextVoucherId(),
     TX_ID_FLOOR = Math.max(TX_ID_FLOOR, Number(s.txs) || 0);
     STX_ID_FLOOR = Math.max(STX_ID_FLOOR, Number(s.supplierTxs) || 0);
     xFloorsMerge(s.others);   // 🧱 بناء 240: باقي الجداول بنفس قانون max
+    try { nbBlkFloorsMerge(s.blk); } catch (e) { }
     __jrnLastId = Math.max(__jrnLastId, JRN_ID_FLOOR);
   }
   function idFloorsPush(now) {
@@ -22371,6 +22679,7 @@ id: nextVoucherId(),
     try {
       DATA.clientSett().then((p) => {
         const st = p && p.org && p.org.settings;
+        try { nbApplyCfg(st && st.numBlocks ? st.numBlocks : null); nbRegisterDevice(); } catch (e) { }
         if (!st || !st.idFloors) return;
         const before = JSON.stringify(idFloorsObj());
         idFloorsApply(st.idFloors);
