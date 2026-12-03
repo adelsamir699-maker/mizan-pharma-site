@@ -11279,6 +11279,7 @@ function saveSettings() {
     const p = products.find((x) => Number(x.id) === Number(id));
     const field = $("#" + PROD_DROP_FIELD[kind]);
     if (!p || !field) return;
+    try { pickedProdId[kind] = Number(p.id) || 0; } catch (e) { }
     field.value = p.nameAr || "";
     if (kind === "sale") posOnSearch(); else ppOnSearch();
     field.focus();
@@ -11413,6 +11414,24 @@ function saveSettings() {
     posRecalc();
   }
 
+  /* 🛡 إصلاح D1 (بلاغ بوابة الاختبار): لو فيه صنفان بنفس الاسم التقريبي (قديم متكرر
+     قبل تغيير اسم المخزن + الحقيقي)، البحث النصي بيرجّع **أول مطابقة في الترتيب** —
+     فيتجاهل اختيار المستخدم الصريح من لوحة الاقتراحات ويبيع/يقفل على صنف تاني
+     (سعر غلط + «لا يوجد رصيد» كاذبة). الاختيار الصريح من اللوحة هو المرجع طالما
+     نص الخانة لسه هو اسم الصنف المختار؛ أي كتابة تانية بترجع للبحث العادي. */
+  const pickedProdId = { sale: 0, purchase: 0 };
+  function pickedOrSearched(kind, textVal) {
+    const q = String(textVal == null ? "" : textVal).trim();
+    try {
+      const pkId = Number(pickedProdId[kind]) || 0;
+      if (pkId) {
+        const pk = products.find((x) => Number(x.id) === pkId);
+        if (pk && normalizeAr(q) === normalizeAr(pk.nameAr || "")) return pk;
+      }
+    } catch (e) { }
+    return q ? findProductFlexible(q) : null;
+  }
+
   function posOnSearch() {
     /* 💊 بناء 16: لو كُتب كود/باركود كامل في خانة الاسم، نبدّله فورًا باسم الصنف
        (طلب المالك: «قبل ما أضغط Enter اسم الصنف يتكتب»). المطابقة حرفية عشان
@@ -11427,7 +11446,7 @@ function saveSettings() {
     // مثل ديسك توب: بمجرد مطابقة المنتج يُملأ سعر البيع تلقائيًا من بياناته في المخزن
     const q = field ? field.value.trim() : "";
     if (!q) return;
-    const p = exact || findProductFlexible(q);
+    const p = exact || pickedOrSearched("sale", q);
     if (p) {
       posUpdateBadge(p);
       const input = $("#txtPosPrice");
@@ -11464,7 +11483,7 @@ function saveSettings() {
 
   function posAddItem(onDone) {
     let q = $("#txtPosSearch").value.trim();
-    let prod = q ? findProductFlexible(q) : null;
+    let prod = pickedOrSearched("sale", q);
     if (!prod) {
       const code = $("#txtPosCode").value.trim();
       if (code) prod = findProductFlexible(code);
@@ -11640,6 +11659,9 @@ function saveSettings() {
   /* «لا» أو Escape أو الضغط بره النافذة ⇒ إلغاء (مفيش إلزام بإضافة رصيد — قرار المالك). */
   function posRestockCancel() {
     posRestockCtx = null;
+    /* 🛡 إصلاح D1: الإلغاء بيمسح الصنف المعلّق من الخانة — غير كده أي حفظ/إضافة
+       بعدها بيعيد فتح النافذة في حلقة، والأوفرلاي بيمنع التنقل بين الشاشات. */
+    try { posResetEntry(); } catch (e) { }
     hideModal("mPosRestock");
     scanBeep("no");
   }
@@ -13085,7 +13107,7 @@ function saveSettings() {
     productSuggestShow("purchase");
     const q = $("#txtPPSearch").value.trim();
     if (!q) return;
-    const p = findProductFlexible(q);
+    const p = pickedOrSearched("purchase", q);
     if (p) {
       ppUpdateBadge(p);
     }
@@ -13109,7 +13131,7 @@ function saveSettings() {
 
   function ppAddItem() {
     let q = $("#txtPPSearch").value.trim();
-    let prod = q ? findProductFlexible(q) : null;
+    let prod = pickedOrSearched("purchase", q);
     if (!prod) {
       const code = $("#txtPPCode").value.trim();
       if (code) prod = findProductFlexible(code);
@@ -14660,7 +14682,7 @@ function saveSettings() {
     return Promise.all(tables.map(function (t) {
       return Promise.resolve().then(function () { return window.CLOUD.pullLazyTable(t.name, full ? null : PULL_WINDOW_OPTS()); })
         .then(function (rows) { return { t: t, rows: rows }; })
-        .catch(function () { return { t: t, rows: null }; });
+        .catch(function (err) { try { console.warn("syncPull: فشل سحب جدول " + t.name, err); } catch (e) { } return { t: t, rows: null, failed: true }; });
     })).then(function (res) {
       const touched = {};
       let rowsTotal = 0;
