@@ -22938,9 +22938,22 @@ id: nextVoucherId(),
     idFloorsPersist();
     idFloorsPush(true);
   }
+  /* بناء 46: الأرضيات لكل شركة (مفتاح منفصل) — نفس إصلاح الويب 342. */
+  function idFloorsOrg() { try { return String((window.DATA && DATA.orgId && DATA.orgId()) || ""); } catch (e) { return ""; } }
+  function idFloorsKey() { const org = idFloorsOrg(); return org ? LS_ID_FLOORS + ":" + org : LS_ID_FLOORS; }
+  function idFloorsRaw() {
+    try {
+      const org = idFloorsOrg();
+      if (!org) return localStorage.getItem(LS_ID_FLOORS);
+      const mine = localStorage.getItem(LS_ID_FLOORS + ":" + org);
+      if (mine !== null) return mine;
+      const st = localStateOrg();
+      return (st && String(st) === org) ? localStorage.getItem(LS_ID_FLOORS) : null;
+    } catch (e) { return null; }
+  }
   function idFloorsLoad() {
     let o = {};
-    try { o = JSON.parse(localStorage.getItem(LS_ID_FLOORS) || "{}") || {}; } catch (e) { }
+    try { o = JSON.parse(idFloorsRaw() || "{}") || {}; } catch (e) { }
     VOU_ID_FLOOR = Math.max(Number(o.vouchers) || 0, (vouchers || []).reduce((m, x) => Math.max(m, Number(x && x.id) || 0), 0));
     JRN_ID_FLOOR = Math.max(Number(o.journal) || 0, (journalEntries || []).reduce((m, x) => Math.max(m, Number(x && x.id) || 0), 0));
     TX_ID_FLOOR = Math.max(Number(o.txs) || 0, (txs || []).reduce((m, x) => Math.max(m, Number(x && x.id) || 0), 0));
@@ -22952,7 +22965,7 @@ id: nextVoucherId(),
     __jrnLastId = Math.max(__jrnLastId, JRN_ID_FLOOR);
   }
   function idFloorsSave() {
-    try { localStorage.setItem(LS_ID_FLOORS, JSON.stringify({ vouchers: VOU_ID_FLOOR, journal: JRN_ID_FLOOR, txs: TX_ID_FLOOR, supplierTxs: STX_ID_FLOOR, others: X_ID_FLOOR, blk: NB_BLK_FLOORS })); } catch (e) { }
+    try { localStorage.setItem(idFloorsKey(), JSON.stringify({ vouchers: VOU_ID_FLOOR, journal: JRN_ID_FLOOR, txs: TX_ID_FLOOR, supplierTxs: STX_ID_FLOOR, others: X_ID_FLOOR, blk: NB_BLK_FLOORS })); } catch (e) { }
     idFloorsPush();
   }
   // 🧾 بناء 201 (بند #13/٣): الأرضيات تتزامن بين الأجهزة عبر organizations.settings.idFloors
@@ -22960,7 +22973,7 @@ id: nextVoucherId(),
   let idFloorsPushTimer = null;
   function idFloorsObj() { return { vouchers: VOU_ID_FLOOR, journal: JRN_ID_FLOOR, txs: TX_ID_FLOOR, supplierTxs: STX_ID_FLOOR, others: X_ID_FLOOR, blk: NB_BLK_FLOORS }; }
   function idFloorsPersist() {
-    try { localStorage.setItem(LS_ID_FLOORS, JSON.stringify(idFloorsObj())); } catch (e) { }
+    try { localStorage.setItem(idFloorsKey(), JSON.stringify(idFloorsObj())); } catch (e) { }
   }
   function idFloorsApply(o) {
     const s = o || {};
