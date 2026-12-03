@@ -11481,6 +11481,19 @@ function saveSettings() {
   let posAddSource = "search";
   let posLastAddAt = 0;   // 🧾 بناء 210: كتم رسالة «لم يتم العثور» الكاذبة بعد إضافة ناجحة
 
+  /* 🛡 إصلاح D2: لو النص المكتوب طابق صنف رصيده صفر في المستودع الحالي وفيه صنف تاني
+     بنفس الاسم ورصيده متاح — «لا يوجد رصيد» مضللة؛ بنرجّع البدائل ونوجّه للاختيار. */
+  function posAltMatchesWithStock(q, wh, excludeId) {
+    try {
+      const n = normalizeAr(q);
+      if (!n) return [];
+      return products.filter((p) => Number(p.id) !== Number(excludeId) && p.isActive !== false &&
+        (normalizeAr(p.nameAr || "").includes(n) || normalizeAr(p.code || "").includes(n) ||
+          (p.barcode && normalizeAr(p.barcode).includes(n))) &&
+        (Number(stockAt(p, wh)) > 0)).slice(0, 5);
+    } catch (e) { return []; }
+  }
+
   function posAddItem(onDone) {
     let q = $("#txtPosSearch").value.trim();
     let prod = pickedOrSearched("sale", q);
@@ -11566,6 +11579,18 @@ function saveSettings() {
           return;
         }
       } catch (e) { }
+      /* 🛡 إصلاح D2: رصيد صفر + بدائل متاحة ⇒ وجّه للاختيار. */
+      if (!(availableStock > 0)) {
+        const alts = posAltMatchesWithStock(q, wh, prod.id);
+        if (alts.length) {
+          toast("الصنف («" + (prod.nameAr || prod.code || "") + "») رصيده صفر في " + wh +
+            " — فيه " + alts.length + " صنف تاني يطابق «" + q + "» ورصيده متاح: " +
+            alts.map((a) => a.nameAr).join("، ") + ". اختر من القائمة اللي تحت الخانة.", "warning");
+          productSuggestShow("sale");
+          try { $("#txtPosSearch").focus(); } catch (e) { }
+          return;
+        }
+      }
       posRestockPrompt(prod, qty, wh, availableStock - alreadyInInvoice, function (addedQty) {
         /* 🔴 تعديل المالك (بناء 160): «نعم» تزوّد الرصيد (الجرد) بس — والسطر ما ينزلش لوحده.
            المالك بيرجع يكتب/يمسح الصنف في الفاتورة بالكمية الصح بعد ما الرصيد بقى موجود. */
