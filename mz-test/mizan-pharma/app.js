@@ -2157,6 +2157,32 @@
     return now.size;
   }
 
+  /* 🛡 بناء 49 (مرآة ويب 345): رفعة معلّقة كانت بتسيب علم «مشغول» مرفوع للأبد
+     ⇒ الجدول يبطّل رفع بصمت. أي رفعة تعدّي ٦٠ ثانية = فشل عادي وإعادة محاولة. */
+  function pushWithTimeout(promise, ms, label) {
+    return new Promise(function (resolve) {
+      let settled = false;
+      const t = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        try { console.warn("push timeout:", label); } catch (e) { }
+        try { if (window.DATA && DATA.onSyncError) DATA.onSyncError(label, new Error("push timeout")); } catch (e) { }
+        resolve(false);
+      }, ms || 60000);
+      Promise.resolve(promise).then(function (ok) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(t);
+        resolve(!!ok);
+      }, function () {
+        if (settled) return;
+        settled = true;
+        clearTimeout(t);
+        resolve(false);
+      });
+    });
+  }
+
   function productsQueuePush(delay) {
     if (productsPushTimer) return;
     productsPushTimer = setTimeout(() => {
@@ -2192,7 +2218,7 @@
     productsPushBusy = true;
     try { mirror(); } catch (e) { }
     let call;
-    try { call = window.CLOUD.pushRows("products", ids, removed, liveList); }
+    try { call = pushWithTimeout(window.CLOUD.pushRows("products", ids, removed, liveList), 60000, "products"); }
     catch (e) { call = Promise.resolve(false); }
     const done = (ok) => {
       productsPushBusy = false;
@@ -2395,7 +2421,7 @@
     accountsPushBusy = true;
     try { mirror(); } catch (e) { }
     let call;
-    try { call = window.CLOUD.pushRows("accounts", ids, removed, liveList); }
+    try { call = pushWithTimeout(window.CLOUD.pushRows("accounts", ids, removed, liveList), 60000, "accounts"); }
     catch (e) { call = Promise.resolve(false); }
     const done = (ok) => {
       accountsPushBusy = false;
@@ -2974,7 +3000,7 @@
       st.busy = true;
       try { mirror(); } catch (e) { }
       let call;
-      try { call = window.CLOUD.pushRows(name, ids, removed, list); }
+      try { call = pushWithTimeout(window.CLOUD.pushRows(name, ids, removed, list), 60000, name); }
       catch (e) { call = Promise.resolve(false); }
       const done = function (ok) {
         st.busy = false;
@@ -4180,10 +4206,35 @@ function saveSettings() {
     fixed_assets: "الأصول الثابتة"
   };
   let lastSyncWarnAt = 0;
+  let lastAuthFixAt = 0;
   DATA.onSyncError = function (what, err) {
     try { console.warn("ميزان — المزامنة وقفت عند:", what, err && (err.message || err)); } catch (e) { }
     // إحنا أوفلاين؟ الموضوع طبيعي ومش محتاج تنبيه
     if (typeof DATA.isOnline === "function" && !DATA.isOnline()) return;
+    /* 🛡 بناء 49 (مرآة ويب 345): فشل الجلسة مش فشل إنترنت ⇒ تجديد صامت كل
+       دقيقتين، ولو اترفض تحذير ظاهر بتسجيل الدخول من جديد — ممنوع الوقف الصامت. */
+    const authMsg = String((err && (err.message || err.details || err)) || "");
+    if (/jwt|refresh token|unauthor|session missing/i.test(authMsg)) {
+      const anow = Date.now();
+      if (anow - lastAuthFixAt < 120000) return;
+      lastAuthFixAt = anow;
+      try {
+        const c = DATA.client && DATA.client();
+        if (c && c.auth && typeof c.auth.refreshSession === "function") {
+          c.auth.refreshSession().then(function (r) {
+            if (r && !r.error && r.data && r.data.session) {
+              try { if (DATA.saveSessionTokens) DATA.saveSessionTokens(r.data.session); } catch (e) { }
+              toast("اتجددت جلسة السحابة تلقائيًا — المزامنة هتكمل عادي.", "ok");
+            } else {
+              toast("انتهت صلاحية جلسة السحابة — شغلك محفوظ على الجهاز، سجّل الخروج وادخل من جديد عشان المزامنة ترجع.", "error");
+            }
+          }, function () {
+            toast("انتهت صلاحية جلسة السحابة — شغلك محفوظ على الجهاز، سجّل الخروج وادخل من جديد عشان المزامنة ترجع.", "error");
+          });
+        }
+      } catch (e) { }
+      return;
+    }
     const now = Date.now();
     if (now - lastSyncWarnAt < 60000) return;   // رسالة واحدة في الدقيقة مش أكتر
     lastSyncWarnAt = now;
