@@ -634,6 +634,9 @@
       treasury = []; suppliers = []; supplierTxs = []; purchases = [];
       accounts = []; journalEntries = []; users = []; vouchers = [];
       saleReturns = []; purchaseReturns = []; fixedAssets = [];
+      /* بناء 43: الشيكات وورديات الكاشير ورحلات السيارات كانت بتتمسح من القرص بس وتفضل في الذاكرة،
+         فكانت بترجع للقرص وللسحابة بعد تفريغ الشركة (نفس إصلاح الويب). */
+      shifts = []; carTrips = []; checks = [];
       scSheets = []; scSheetCur = null;
       // 🧮 بناء 145: ورق الجرد على القرص **ما اتمسحش** (مفتاحه بره LS_ALL_KEYS عمدًا)، بس
       // الذاكرة اتفضّت ⇒ لازم «آخر مفتاح قرينا منه» يمسح هو كمان. بدون ده `scResyncOrg()`
