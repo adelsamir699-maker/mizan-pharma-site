@@ -22939,7 +22939,7 @@ id: nextVoucherId(),
     idFloorsPush(true);
   }
   /* بناء 46: الأرضيات لكل شركة (مفتاح منفصل) — نفس إصلاح الويب 342. */
-  function idFloorsOrg() { try { return String((window.DATA && DATA.orgId && DATA.orgId()) || ""); } catch (e) { return ""; } }
+  function idFloorsOrg() { try { return String((window.DATA && DATA.orgId && DATA.orgId()) || localStateOrg() || ""); } catch (e) { return ""; } }
   function idFloorsKey() { const org = idFloorsOrg(); return org ? LS_ID_FLOORS + ":" + org : LS_ID_FLOORS; }
   function idFloorsRaw() {
     try {
