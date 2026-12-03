@@ -205,7 +205,34 @@
     } catch (e) { return 0; }
   }
   // 🛡 حارس التفريغ: fetch مخصص يضيف الهيدر لكل طلبات Supabase (REST + RPC + Auth).
+  // 🔒 بناء 335 (عزل الشركات عند الرفع): حالة الجهاز المحلية ملك شركة واحدة (ختم mizan_state_org_v1).
+  // أي كتابة بيانات (جداول REST أو دوال حفظ البيانات) لشركة **غير** صاحبة الختم تتوقف هنا قبل ما تخرج
+  // من الجهاز — حتى لو أي مسار فات حارس الدخول. المسارات اللي بتعدّي دايمًا: قراءة، جلسة، صلاحيات، الأدمن.
+  var ORG_WRITE_RPCS = /\/rpc\/(mizan_sync_batch|mizan_client_sett_save|mizan_client_restore|mizan_log_activity|mizan_log_activity_batch|mizan_bump_invoice_seq|mizan_retire_code|mizan_add_doc|mizan_del_doc)(\?|$)/;
+  function orgWriteBlocked(input, init) {
+    try {
+      var url = typeof input === "string" ? input : String((input && input.url) || "");
+      var method = String((init && init.method) || (input && input.method) || "GET").toUpperCase();
+      if (method === "GET" || method === "HEAD" || method === "OPTIONS") return false;
+      var isRest = url.indexOf("/rest/v1/") >= 0;
+      if (!isRest) return false;
+      var isRpc = url.indexOf("/rest/v1/rpc/") >= 0;
+      if (isRpc && !ORG_WRITE_RPCS.test(url)) return false;
+      var cur = orgId();
+      if (!cur) return false;
+      var stamp = null;
+      try { stamp = localStorage.getItem("mizan_state_org_v1"); } catch (e) { }
+      if (String(stamp || "") === String(cur)) return false;
+      window.__mzOrgBlocked = (window.__mzOrgBlocked || 0) + 1;
+      try { console.warn("mizan: كتابة اتمنعت — حالة الجهاز مش مختومة بالشركة الحالية", url.split("/rest/v1/")[1]); } catch (e) { }
+      return true;
+    } catch (e) { return false; }
+  }
   function epochFetch(input, init) {
+    if (orgWriteBlocked(input, init)) {
+      return Promise.resolve(new Response(JSON.stringify({ code: "MZ_ORG_MISMATCH", message: "blocked: local state belongs to another company" }),
+        { status: 409, headers: { "Content-Type": "application/json" } }));
+    }
     try {
       var ep = currentResetEpoch();
       if (ep > 0) {

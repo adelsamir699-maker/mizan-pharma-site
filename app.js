@@ -663,6 +663,7 @@
   let productsDirty = new Set();
   let productsRemoved = new Set();
   let productsPushTimer = null;
+  let UNIT_RUN = false;   // بناء 336: true أثناء تشغيل الوحدة الذرّية (الطوابير تنفّذ فعليًا بدل ما تدخل وحدة جديدة)
   let productsPushBusy = false;
   let productsPushQueued = false;
   let productsPushGen = 0;
@@ -1901,12 +1902,53 @@
     return isNaN(specific) ? 0 : specific;
   }
 
-  function setStockAt(p, wh, v) {
+  /* 🧱 بناء 339 (المرحلة ٢): كل تغيير مخزون بيتسجّل كـ«حركة» (فرق أو ضبط مطلق) في طابور دائم
+     لكل شركة، وبيترفع مع نفس دفعة الوحدة. السيرفر (mizan_sync_batch_v2) بيطبّق الفرق مرة واحدة
+     (سجل بالـ uid) فمستخدمين/أجهزة كتير مايمسحوش تغيير بعض. */
+  const LS_STOCK_MOVES = "mizan_stock_moves_v1";
+  function stockMovesKey() {
+    try {
+      const o = (typeof DATA !== "undefined" && DATA.orgId && DATA.orgId()) || null;
+      return o ? LS_STOCK_MOVES + ":" + String(o) : null;
+    } catch (e) { return null; }
+  }
+  function stockMovesGet() {
+    const k = stockMovesKey(); if (!k) return [];
+    try { const a = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function stockMovesSave(a) {
+    const k = stockMovesKey(); if (!k) return;
+    try { if (a.length) localStorage.setItem(k, JSON.stringify(a)); else localStorage.removeItem(k); } catch (e) { }
+  }
+  function stockMovesRemove(uids) {
+    const dead = {}; (uids || []).forEach((u) => { dead[u] = 1; });
+    stockMovesSave(stockMovesGet().filter((m) => !dead[m.uid]));
+  }
+  function stockMovesDrop() { const k = stockMovesKey(); if (k) { try { localStorage.removeItem(k); } catch (e) { } } }
+  function stockMoveRecord(p, wh, kind, amt) {
+    try {
+      if (A.cleaning || !p || !(Number(p.id) > 0) || !wh || !stockMovesKey()) return;
+      if (!(Math.abs(amt) > 0) && kind === "delta") return;
+      const a = stockMovesGet();
+      const uid = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10) + "-" + a.length;
+      const m = { uid: uid, product_local_id: Number(p.id), wh: String(wh), kind: kind };
+      if (kind === "set") m.value = amt; else m.delta = amt;
+      a.push(m);
+      stockMovesSave(a);
+    } catch (e) { }
+  }
+  window.MIZAN_STOCK_MOVES = { get: stockMovesGet, remove: stockMovesRemove };
+  function setStockAt(p, wh, v, opts) {
     if (!p.stock) p.stock = {};
-    p.stock[wh] = Math.round(v * 100) / 100;
+    const old = Object.prototype.hasOwnProperty.call(p.stock, wh) ? (Number(p.stock[wh]) || 0) : 0;
+    const nv = Math.round(v * 100) / 100;
+    p.stock[wh] = nv;
     let total = 0;
     Object.keys(p.stock).forEach((k) => total += Number(p.stock[k]) || 0);
     p.qty = Math.round(total * 100) / 100;
+    if (opts && opts.abs) stockMoveRecord(p, wh, "set", nv);
+    else if (opts && opts.delta != null) stockMoveRecord(p, wh, "delta", Math.round(Number(opts.delta) * 100) / 100);
+    else stockMoveRecord(p, wh, "delta", Math.round((nv - old) * 100) / 100);
   }
 
   /* 🆕 بناء 196 (قاعدة المالك 18/10): الكتابة بقت بالمخزن المحدد بالظبط.
@@ -1918,9 +1960,9 @@
      صنف قديم بلا خريطة مخازن: الأساس = الإجمالي الحالي، والنتيجة نفس القيمة ✅ */
   function addStockAt(p, wh, v) {
     if (!p) return;
-    if (!p.stock || typeof p.stock !== "object") { setStockAt(p, wh, (Number(p.qty) || 0) + v); return; }
+    if (!p.stock || typeof p.stock !== "object") { setStockAt(p, wh, (Number(p.qty) || 0) + v, { delta: v }); return; }
     const raw = Object.prototype.hasOwnProperty.call(p.stock, wh) ? (Number(p.stock[wh]) || 0) : 0;
-    setStockAt(p, wh, raw + v);
+    setStockAt(p, wh, raw + v, { delta: v });
   }
 
   function loadData() {
@@ -2113,6 +2155,10 @@
   }
 
   function productsFlush() {
+    if (UNIT_RUN) return productsFlushImpl();
+    return unitFlushFor(productsFlush, productsFlushImpl);
+  }
+  function productsFlushImpl() {
     if (productsPushBusy) { productsPushQueued = true; return Promise.resolve(false); }
     if (!A.online || A.adopting || A.cleaning || !window.CLOUD || !DATA.orgId || !DATA.orgId()) {
       return Promise.resolve(false);
@@ -2313,6 +2359,10 @@
   }
 
   function accountsFlush() {
+    if (UNIT_RUN) return accountsFlushImpl();
+    return unitFlushFor(accountsFlush, accountsFlushImpl);
+  }
+  function accountsFlushImpl() {
     if (accountsPushBusy) { accountsPushQueued = true; return Promise.resolve(false); }
     if (!A.online || A.adopting || A.cleaning || !window.CLOUD || !DATA.orgId || !DATA.orgId()) {
       return Promise.resolve(false);
@@ -2591,6 +2641,7 @@
     try { return JSON.parse(localStorage.getItem(k) || "{}") || {}; } catch (e) { return null; }
   }
   function outboxDrop() {
+    try { stockMovesDrop(); } catch (e) { }
     const k = outboxKey(); if (!k) return;
     try { localStorage.removeItem(k); } catch (e) { }
   }
@@ -2886,6 +2937,10 @@
       return p;
     }
     function flush() {
+      if (UNIT_RUN) return flushImpl();
+      return unitFlushFor(flush, flushImpl);
+    }
+    function flushImpl() {
       if (st.busy) { st.queued = true; return Promise.resolve(false); }
       if (!A.online || A.adopting || A.cleaning || !window.CLOUD || !DATA.orgId || !DATA.orgId()) {
         return Promise.resolve(false);
@@ -3102,6 +3157,53 @@
    * (الكتلة دي محلة بعد تعريف كل الطوابير — `[salesPusher…].concat(rowPushers)` بتتقوَّم
    * فور تعريفها، وحطها فوق كان بيرمي ReferenceError في هدوء الـ try/catch بتاع الإقلاع.) */
   const ALL_ROW_PUSHERS = [salesPusher, journalPusher].concat(rowPushers);
+
+  /* 🧱 بناء 336 — «وحدة ذرّية»: أي رفع بيبدأ (مؤقّت أي طابور) بيرفع **كل** الطوابير المعلّقة
+     (فواتير/مخزون/خزينة/أطراف/قيود/حسابات) في دفعة mizan_sync_batch واحدة = معاملة واحدة
+     على السيرفر. قبل كده كل جدول كان بيرفع لوحده، فانقطاع في النص (متصفح اتقفل/نت وقع)
+     كان بيسيب «فاتورة اتسجّلت والمخزون لأ». لو في طابور شغّال بيرفع (busy) وعليه معلّق،
+     بنستنى لحد ما يفضى عشان الفاتورة ومخزونها ما يتفرقوش على دفعتين.
+     ⚠️ اعتماد: إعادة المحاولة كوحدة بتفترض إن الطوابير المعلّقة على القرص (outbox) ما بتتمسحش —
+     وده شرط على «الرفع ثم التفريغ»: ما يتمسحش أي صف لسه ما وصلش. */
+  function unitEntries() {
+    const list = ALL_ROW_PUSHERS.map(function (p) {
+      return { fn: p.flush, busy: function () { return !!p.state.busy; }, dirty: function () { return p.state.dirty.size + p.state.removed.size; } };
+    });
+    list.push({ fn: productsFlush, busy: function () { return !!productsPushBusy; }, dirty: function () { return productsDirty.size + productsRemoved.size; } });
+    list.push({ fn: accountsFlush, busy: function () { return !!accountsPushBusy; }, dirty: function () { return accountsDirty.size + accountsRemoved.size; } });
+    return list;
+  }
+  function flushAllUnit(tries) {
+    const C = window.CLOUD;
+    if (!C || !C.unitBegin || !C.unitEnd) return null;
+    const ents = unitEntries();
+    const blocked = ents.some(function (e) { return e.busy() && e.dirty() > 0; });
+    if (blocked && (tries || 0) < 400) {
+      return new Promise(function (r) { setTimeout(r, 150); }).then(function () { return flushAllUnit((tries || 0) + 1); });
+    }
+    const results = new Map();
+    C.unitBegin();
+    UNIT_RUN = true;
+    try {
+      ents.forEach(function (e) {
+        let pr;
+        try { pr = Promise.resolve(e.fn()); } catch (x) { pr = Promise.resolve(false); }
+        results.set(e.fn, pr.catch(function () { return false; }));
+      });
+    } finally { UNIT_RUN = false; try { C.unitEnd(); } catch (x) { } }
+    const keys = Array.from(results.keys());
+    return Promise.all(keys.map(function (k) { return results.get(k); })).then(function (vals) {
+      const out = new Map();
+      keys.forEach(function (k, i) { out.set(k, vals[i]); });
+      return out;
+    });
+  }
+  function unitFlushFor(triggerFn, direct) {
+    let p = null;
+    try { p = flushAllUnit(0); } catch (e) { p = null; }
+    if (!p) return Promise.resolve(direct());
+    return p.then(function (map) { return map.has(triggerFn) ? map.get(triggerFn) : true; });
+  }
   const UP_PENDING_TICK_MS = 10000;
   /* 🧱 بناء 241: مصالحة واحدة لكل الطوابير — تنادي السحابة وتسأل «الأرقام دي عندك؟».
      بتتنادى (من healUnsynced): بعد كل دمج سحابي، وأول ما النت يرجع، وكل HEAL_MS
@@ -3454,6 +3556,8 @@
       return n;
     };
     const round = function () {
+      const unit = flushAllUnit(0);
+      if (unit) return unit;
       const jobs = names.map(function (nm) {
         const p = PULL_PUSHERS[nm];
         if (!p) return Promise.resolve(true);
@@ -9408,7 +9512,7 @@ function saveSettings() {
     items.forEach((it) => {
       const pr = products.find((p) => p.id === it.id);
       if (pr) {
-        setStockAt(pr, wh, it.qty);
+        setStockAt(pr, wh, it.qty, { abs: true });
         pr.weightedAvgCost = avgPriceOf(pr);
       }
     });
@@ -10217,7 +10321,7 @@ function saveSettings() {
     plan.rows.forEach((r) => {
       const p = products.find((x) => Number(x.id) === Number(r.id));
       if (!p) return;
-      setStockAt(p, sh.wh, r.set);
+      setStockAt(p, sh.wh, r.set, { abs: true });
       if (!(Number(p.weightedAvgCost) > 0)) p.weightedAvgCost = avgPriceOf(p);
     });
     saveProducts();
@@ -12125,6 +12229,7 @@ function saveSettings() {
       toast("يرجى إضافة أصناف إلى الفاتورة أولاً.", "warning");
       return;
     }
+    if (selfHealGuard(posItems.map((it) => it.productId), savePosInvoice)) return;
     // 🧾 بناء 176: «بره الشيفت ممنوع البيع لغير المالك» — العضو لازم يكون فاتح وردية
     // (على صندوقه). المالك/صاحب الشركة معفيان. لو الشاشة مفعّلة على الحساب بس فيه وردية
     // مفتوحة على كاشير تاني — نمنع برضه (كل واحد بيبيع من صندوقه).
@@ -12887,11 +12992,47 @@ function saveSettings() {
     });
   }
 
+  /* 🩹 بناء 335 (قرار المالك: الرفض نفسه خطأ في نظر العميل): صنف ناقص من ذاكرة الجهاز وقت الحفظ
+     ⇒ البرنامج يسحبه من السحابة بنفسه ويكمّل الحفظ عادي. الرفض يفضل آخر حل لو السحب فشل فعلًا.
+     بيضيف الأصناف الناقصة بس (مش بيكتب فوق أي صنف موجود ولا بيلمس رصيد أي صنف تاني). */
+  function selfHealMissingIds(ids) {
+    const have = new Set((products || []).map((x) => Number(x.id)));
+    const out = [];
+    (ids || []).forEach((i) => { const n = Number(i); if (Number.isFinite(n) && !have.has(n) && out.indexOf(n) < 0) out.push(n); });
+    return out;
+  }
+  function selfHealProducts(missing) {
+    if (!A.online || !window.CLOUD || !window.CLOUD.pullLazyTable) return Promise.resolve(false);
+    return Promise.resolve().then(() => window.CLOUD.pullLazyTable("products")).then((rows) => {
+      if (!Array.isArray(rows)) return false;
+      const want = new Set(missing);
+      rows.forEach((r) => {
+        if (!r || r.id == null || !want.has(Number(r.id))) return;
+        if (products.some((x) => Number(x.id) === Number(r.id))) return;
+        products.push(r);
+        try { productsSnap.set(Number(r.id), productSyncSig(r)); } catch (e) { }
+      });
+      try { persistLocalFromCloud(); } catch (e) { }
+      return selfHealMissingIds(missing).length === 0;
+    }).catch(() => false);
+  }
+  function selfHealGuard(ids, retry) {
+    const miss = selfHealMissingIds(ids);
+    if (!miss.length) return false;
+    toast("⏳ جاري تحميل صنف ناقص من السحابة قبل الحفظ...", "info");
+    selfHealProducts(miss).then((ok) => {
+      if (ok) { retry(); return; }
+      toast("⛔ الفاتورة ما اتحفظتش: " + miss.length + " صنف مش محمّل على الجهاز ده وتعذّر سحبه من السحابة. اتأكد من النت وجرّب تاني.", "error");
+    });
+    return true;
+  }
   function savePurchaseInvoice() {
     if (ppItems.length === 0) {
       toast("يرجى إضافة أصناف إلى الفاتورة أولاً.", "warning");
       return;
     }
+    /* build 335: صنف ناقص من الذاكرة ⇒ سحب ذاتي من السحابة وإعادة الحفظ؛ الرفض آخر حل (كان 334). */
+    if (selfHealGuard(ppItems.map((it) => it.productId), savePurchaseInvoice)) return;
     let payment = "نقداً"; // 🆕 199: بتُحسب من سطور السداد بعد `t` (مافيش قائمة «الدفع» خلاص)
     const supId = posSupId();
     const supplier = suppliers.find((s) => s.id === supId);
@@ -13083,6 +13224,13 @@ function saveSettings() {
       p.lastPurchasePrice = price;           // «آخر سعر شراء» = سعر آخر فاتورة دايمًا
     });
     saveProducts();
+    /* build 334: أصناف الفاتورة تتعلّم «معلّقة للرفع» صراحة (مش بس بالمقارنة بالبصمة) ⇒ الرفع الإجباري
+       مع الفاتورة (pushInvoiceSettled) بيشيلها قبل رسالة «وصلت للسحابة». */
+    try {
+      ppItems.forEach((it) => { const _pp = products.find((x) => Number(x.id) === Number(it.productId)); if (_pp) productsDirty.add(Number(_pp.id)); });
+      outboxSave("products", productsDirty, productsRemoved);
+      productsQueuePush(0);
+    } catch (e) { }
 
     purchases.push(invoice);
     savePurchases();
@@ -15572,6 +15720,7 @@ function saveSettings() {
       return;
     }
 
+    if (selfHealGuard(chosen.map((l) => l.line && l.line.productId), saveReturn)) return;
     const wh = inv.warehouse || inv.store || WAREHOUSES[0];
     const date = ($("#retDate").value || todayISO());
     const notes = ($("#retNotes").value || "").trim();
@@ -22318,7 +22467,19 @@ id: nextVoucherId(),
   //   nextJournalId()/nextVoucherId() بيحترموا «الأرضية» + أكبر رقم موجود فعلًا.
   //   __jrnLastId = آخر id قيد اتولّد، عشان رقم «JRN-####» يطابق id القيد (مش طول المصفوفة).
   let __jrnLastId = 0;
+  let __jrnLoadWaitFrom = 0;
   function nextJournalId() {
+    /* build 332: القيود لسه بتنزل من السحابة ⇒ مافيش حجز رقم قيد (كان بيطلع من 1 ويتعارض مع صفوف سحابية).
+       بنسمح بعد ٩٠ ثانية لو التحميل اتأخر (حماية الكتابة فوق في cloud.js بتفضل شغالة). */
+    try {
+      if (jrnStillLoading()) {
+        if (!__jrnLoadWaitFrom) __jrnLoadWaitFrom = Date.now();
+        if (Date.now() - __jrnLoadWaitFrom < 90000) {
+          try { toast("⏳ قيودك لسه بتنزل من السحابة — استنى ثواني وجرّب تاني.", "warning"); } catch (e) { }
+          throw new Error("القيود لسه بتنزل من السحابة");
+        }
+      } else { __jrnLoadWaitFrom = 0; }
+    } catch (e) { if (e && e.message === "القيود لسه بتنزل من السحابة") throw e; }
     const id = nbAlloc("journal", journalEntries, JRN_ID_FLOOR);
     __jrnLastId = id;
     // 🧱 بناء 256 (#4): حجز فوري + دفع الأرضية للسحابة فورًا (نفس علاج nextTxId).
@@ -23682,10 +23843,36 @@ id: nextVoucherId(),
       debit: plan.debit, credit: plan.credit, lines: plan.lines
     };
   }
+  /* build 333: قبل أي ترحيل ذاتي نقرا كل ref_id للقيود الموجودة على السحابة (مرة لكل جلسة).
+     الجهاز الجديد كان بيولّد قيود بأرقام واطية لفواتير قيدها موجود فعلًا على السحابة ⇒ تعليقات كاذبة.
+     لو القراءة لسه ما خلصتش أو فشلت: مفيش ترحيل ذاتي في الدورة دي (بنحاول تاني في الدورة الجاية). */
+  let __cloudJrnRefs = null, __cloudJrnRefsBusy = false;
+  function cloudJrnRefsLoad() {
+    if (__cloudJrnRefs || __cloudJrnRefsBusy) return;
+    try {
+      if (!DATA || !DATA.client || !DATA.client() || !DATA.orgId()) return;
+      __cloudJrnRefsBusy = true;
+      const c = DATA.client(), org = DATA.orgId(), set = new Set();
+      (async function () {
+        try {
+          for (let from = 0; from < 200000; from += 1000) {
+            const r = await c.from("journal_entries").select("ref_id").eq("org_id", org).order("local_id", { ascending: true }).range(from, from + 999);
+            if (r.error) throw r.error;
+            const d = r.data || [];
+            d.forEach((x) => { const k = String((x && x.ref_id) || "").trim(); if (k) set.add(k); });
+            if (d.length < 1000) break;
+          }
+          __cloudJrnRefs = set;
+        } catch (e) { try { console.warn("cloudJrnRefsLoad", e); } catch (e2) { } }
+        __cloudJrnRefsBusy = false;
+      })();
+    } catch (e) { __cloudJrnRefsBusy = false; }
+  }
   function reconcileJournalWithDocs() {
     if (!A.online || A.adopting || A.cleaning) return 0;
     if (!bigDataLoaded("journal_entries")) return 0;
     if (!Array.isArray(journalEntries)) return 0;
+    if (!__cloudJrnRefs) { cloudJrnRefsLoad(); return 0; }
     /* build-27 guard: the in-memory journal can be momentarily empty after the pull while the loaded flag is
        already true (measured on org 2: 22 rows, then 0, then the heal re-posted 12 entries and moved stored balances).
        If this org already has journal rows recorded as synced but the array is empty now, the array is stale,
@@ -23708,6 +23895,7 @@ id: nextVoucherId(),
        uq_journal_org_ref_partial بيرفض أي تكرار حتى لو لقطة جهاز تاني وصلت متأخرة. */
     const healRefs = new Set();
     (journalEntries || []).forEach((j) => { const r = String((j && j.refId) || "").trim(); if (r) healRefs.add(r); });
+    __cloudJrnRefs.forEach((r) => healRefs.add(r));
     const healInvoice = (kind, inv) => {
       const key = invoiceJrnKey(kind, inv);
       if (!key || healRefs.has(key)) return;
@@ -29686,6 +29874,10 @@ const pwEye = document.getElementById("btnShowPass");
       DATA.requestAccess().then((acc) => {
         if (!accessGranted(acc)) { showDeny(acc); return; }
         hideLoginExpiry();
+        // 🛡 بناء 335: عزل الشركات من أول شاشة بعد الدخول (لوحة «حسابات شركتك») مش بس عند
+        // «دخول البرنامج»: أي حالة محلية من شركة تانية تتمسح + تتفضّى الشاشات قبل أي عرض.
+        try { A.adopting = true; guardOrgSwitch(); } catch (e) { } finally { A.adopting = false; }
+        try { document.querySelectorAll(".view").forEach((v) => { v.hidden = true; }); } catch (e) { }
         showMembersScreen();
       }).catch((err) => { handleAskFailure(err, stageEl); });
       return;
@@ -30253,8 +30445,30 @@ const pwEye = document.getElementById("btnShowPass");
     /* b28: take the cloud journal NOW. ensureDefaultTreasuries -> saveTreasury -> mirror() overwrites MIZAN_STATE.journalEntries
        with the local array before the journal step runs; on a cleared device that array is empty, so the cloud rows were lost. */
     const cloudJournal = Array.isArray(S.journalEntries) ? S.journalEntries : [];
+    /* 🧱 بناء 337 — «اللي لسه ما اتبعتش يكسب على نسخة السحابة القديمة»: صف معلّق في الطابور الدائم
+       (outbox) نسخته المحلية هي الأحدث بالتعريف. قبل كده الدمج كان بيستبدلها بنسخة السحابة،
+       فرصيد صنف (مخزون فاتورة اتقفل المتصفح قبل رفعها) كان بيرجع للقديم والفاتورة نفسها بتترفع ⇒
+       «فاتورة موجودة والمخزون ناقص». دلوقتي الصف المعلّق بيفضل بقيمته المحلية وبيترفع مع وحدته. */
+    function pendingWins(name, merged, localArr) {
+      try {
+        const all = outboxAll(); const o = all && all[name];
+        if (!o || !Array.isArray(o.i) || !o.i.length) return 0;
+        const pl = (o.p && typeof o.p === "object") ? o.p : {};
+        const loc = {}; (localArr || []).forEach(function (r) { if (r && r.id != null) loc[String(r.id)] = r; });
+        const idx = {}; merged.forEach(function (r, k) { if (r && r.id != null) idx[String(r.id)] = k; });
+        let n = 0;
+        o.i.forEach(function (raw) {
+          const id = String(Number(raw));
+          if (idx[id] == null) return;
+          const mine = loc[id] || pl[id];
+          if (mine && typeof mine === "object" && mine !== merged[idx[id]]) { merged[idx[id]] = mine; n++; }
+        });
+        return n;
+      } catch (e) { return 0; }
+    }
     function step(name, cloudArr, localArr, apply) {
       const m = mergeCloudLocal(cloudArr, localArr);
+      try { pendingWins(name, m.merged, localArr); } catch (e) { }
       apply(m.merged);
       if (m.extras > 0) changed.push(name);
     }
