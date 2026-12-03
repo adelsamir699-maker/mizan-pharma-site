@@ -5096,6 +5096,9 @@ function saveSettings() {
   /* 🛡 دفعة 317: «لوحة الإدارة» لحساب عادل سمير وحده — حتى لو كان غيره يحمل admin/superadmin.
      المصادر كلها سحابية (access/profile/me)؛ مفيش localStorage ولا window.__isOwner. */
   function isBossAdel() {
+    /* بناء 42: مالك البرنامج = الحساب اللي عليه علم is_superadmin من السيرفر (نفس فحص زرار لوحة الإدارة).
+       قبل كده الضغطة كانت بتفحص الاسم الكامل بس، فحساب المالك اللي اسمه «عادل» كان بيتقفل عليه. */
+    try { if (isSuperAcct()) return true; } catch (e) { }
     var DE = window.DATA || {};
     var want = arnNorm("عادل سمير");
     var src = [];
