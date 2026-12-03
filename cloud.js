@@ -1711,14 +1711,65 @@
     }
     var payload = null;
     try { payload = JSON.stringify(ops); } catch (e) { payload = null; }
-    if (!payload || payload.length > 800000 || count > 1200) {
+    if (!payload) {
       fallbackBatch(pending, built, waiters, new Error("batch too large"));
       return;
+    }
+    /* 🧱 بناء 340: دفعة كبيرة (> 1200 سطر أو > 800KB) ما بقتش بترجع للمسار المباشر المطلق
+       (كان بيرفع الرصيد المطلق وحركات المخزون لسه في الطابور ⇒ عدّ مزدوج). بتتقسّم لقطع
+       بالترتيب (الآباء قبل الأسطر) وكل قطعة RPC ذرّية، والحركات (uid فريد) مع آخر قطعة؛
+       أي قطعة تفشل ⇒ الدفعة كلها ترجع للطابور وتتعاد (الرفع idempotent بالمفتاح). */
+    var CHUNK_ROWS = 1000, CHUNK_BYTES = 600000;
+    var chunks = [];
+    if (payload.length > CHUNK_BYTES || count > CHUNK_ROWS) {
+      var cur = [], curRows = 0, curBytes = 0;
+      var flushChunk = function () { if (cur.length) chunks.push(cur); cur = []; curRows = 0; curBytes = 0; };
+      ops.forEach(function (o) {
+        var rows = o.rows || [], dels = o.deletes || [];
+        var items = rows.map(function (r) { return { r: r }; }).concat(dels.map(function (d) { return { d: d }; }));
+        var piece = null;
+        var startPiece = function () { piece = { table: o.table, rows: [], deletes: [] }; cur.push(piece); };
+        if (!items.length) { startPiece(); return; }
+        startPiece();
+        items.forEach(function (it) {
+          var sz = JSON.stringify(it.r || it.d).length;
+          if (curRows > 0 && (curRows + 1 > CHUNK_ROWS || curBytes + sz > CHUNK_BYTES)) {
+            var keepTable = o.table;
+            flushChunk();
+            piece = { table: keepTable, rows: [], deletes: [] }; cur.push(piece);
+          }
+          if (it.r) piece.rows.push(it.r); else piece.deletes.push(it.d);
+          curRows++; curBytes += sz;
+        });
+      });
+      flushChunk();
+    } else {
+      chunks = [ops];
     }
     Promise.resolve().then(function () {
       // 🛡 حارس التفريغ: نمرر بصمة الجهاز صراحة للـ RPC بجانب الهيدر (السيرفر يفضّل البارامتر).
       var ep = (DATA.currentResetEpoch && DATA.currentResetEpoch()) || 0;
-      return DATA.client().rpc(useV2 ? "mizan_sync_batch_v2" : "mizan_sync_batch", { p_ops: ops, p_epoch: ep > 0 ? ep : null });
+      var merged = {}, movesApplied;
+      var chain = Promise.resolve();
+      chunks.forEach(function (part, ci) {
+        chain = chain.then(function () {
+          return DATA.client().rpc(useV2 ? "mizan_sync_batch_v2" : "mizan_sync_batch", { p_ops: part, p_epoch: ep > 0 ? ep : null }).then(function (r) {
+            if (r && r.error) throw r.error;
+            var d = r && r.data;
+            if (d && typeof d === "object") {
+              if (d.stock_moves_applied !== undefined) { movesApplied = (movesApplied || 0) + Number(d.stock_moves_applied || 0); }
+              Object.keys(d).forEach(function (t) {
+                if (t === "stock_moves_applied") return;
+                if (Array.isArray(d[t])) merged[t] = (merged[t] || []).concat(d[t]);
+              });
+            }
+          });
+        });
+      });
+      return chain.then(function () {
+        if (movesApplied !== undefined) merged.stock_moves_applied = movesApplied;
+        return { data: merged };
+      });
     }).then(function (res) {
       if (res && res.error) throw res.error;
       if (res && res.data && typeof res.data === "object" && res.data.stock_moves_applied !== undefined) { try { W.lastMovesApplied = res.data.stock_moves_applied; } catch (e) { } delete res.data.stock_moves_applied; }
@@ -1779,7 +1830,7 @@
       var msg = String((e && (e.message || e.details || e.code)) || e || "");
       if (useV2 && /PGRST202|42883|could not find the function/i.test(msg)) W.v2Missing = true;
       var needsDirect = /too large|silent skip|PGRST202|42883|could not find the function|does not exist|404/i.test(msg);
-      if (atomic && !needsDirect) {
+      if ((atomic || chunks.length > 1) && !needsDirect) {
         try { syncFailed("rows_batch", e); } catch (x) { }
         settleBatch(waiters, {}, false);
         return;
