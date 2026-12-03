@@ -1256,6 +1256,7 @@ function changeMyPassword(oldPass, newPass) {
     deviceId: deviceId,
     loginBusy: function () { return lastLoginBusy; },
     setSessionLostHandler: function (fn) { sessionLostHandler = fn; },
+    saveSessionTokens: saveSessionTokens,
     joinOrg: joinOrg,
     loadProfile: loadProfile,
     email: email,
