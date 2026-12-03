@@ -14314,6 +14314,120 @@ function saveSettings() {
     return true;
   }
 
+  /* 🛡 بناء 48 — حارس هوية الحسابات (مرآة ويب 344): علاج سطور القيود اليتيمة بعد كل سحب.
+     أي سطر حسابه مش في الدليل أو بيشاور على حساب مكرر أو كود/اسم السطر بيشاورا على حساب
+     تاني (تصادم أرقام بين جهازين) ⇒ ينتقل للحساب القانوني (النشط، الواصل للسحابة، الأقل
+     رقمًا لنفس الكود). المكررات الفاضية: الواصلة للسحابة تتعطّل وتترفع، والمحلية الجديدة
+     تتشال بهدوء. اللي مالوش مطابق تحذير هادئ فقط — ممنوع تخمين حساب. */
+  let healOrphanWarned = {};
+  function healOrphanJrnLines() {
+    if (!Array.isArray(accounts) || !accounts.length) return 0;
+    if (!Array.isArray(journalEntries) || !journalEntries.length) return 0;
+    const byId = {};
+    accounts.forEach(function (a) { if (a && a.id != null) byId[Number(a.id)] = a; });
+    const canonByCode = {};
+    const isDirtyNew = function (a) {
+      try { return typeof accountsDirty !== "undefined" && accountsDirty.has(Number(a && a.id)); } catch (e) { return false; }
+    };
+    accounts.slice().sort(function (x, y) {
+      const ax = (x && x.isActive === false) ? 1 : 0, ay = (y && y.isActive === false) ? 1 : 0;
+      if (ax !== ay) return ax - ay;
+      const dx = isDirtyNew(x) ? 1 : 0, dy = isDirtyNew(y) ? 1 : 0;
+      if (dx !== dy) return dx - dy;
+      return (Number(x && x.id) || 0) - (Number(y && y.id) || 0);
+    }).forEach(function (a) {
+      const c = String((a && a.code) || "").trim();
+      if (c && !canonByCode[c]) canonByCode[c] = a;
+    });
+    const dupIdToCanon = {};
+    accounts.forEach(function (a) {
+      const c = String((a && a.code) || "").trim();
+      const canon = c ? canonByCode[c] : null;
+      if (canon && Number(canon.id) !== Number(a.id)) dupIdToCanon[Number(a.id)] = canon;
+    });
+    let healDup = 0, healName = 0, healCode = 0, healMis = 0, unresolved = 0, touchedEntries = 0;
+    journalEntries.forEach(function (e) {
+      const lines = (e && Array.isArray(e.lines)) ? e.lines : null;
+      if (!lines) return;
+      let ch = false;
+      lines.forEach(function (l) {
+        const idNum = Number(l && l.accountId);
+        if (idNum > 0 && byId[idNum] && !dupIdToCanon[idNum]) {
+          const nm0 = String((l && l.accountName) || "").trim();
+          const m0 = nm0.match(/^(\d+(?:\.\d+)*)\s*[-–]\s*(.+)$/);
+          if (m0) {
+            const want = canonByCode[m0[1]];
+            if (want && Number(want.id) !== idNum && String(want.nameAr || "").trim() === m0[2].trim()) {
+              l.accountId = Number(want.id);
+              l.accountName = String(want.code || "") + " - " + String(want.nameAr || "");
+              healMis++; ch = true;
+            }
+          }
+          return;
+        }
+        let target = null;
+        if (idNum > 0 && dupIdToCanon[idNum]) { target = dupIdToCanon[idNum]; healDup++; }
+        else if (!(idNum > 0 && byId[idNum])) {
+          const nm = String((l && l.accountName) || "").trim();
+          if (nm) {
+            if (canonByCode[nm]) { target = canonByCode[nm]; healCode++; }
+            else {
+              const m = nm.match(/^(\d+(?:\.\d+)*)\s*[-–]\s*/);
+              if (m && canonByCode[m[1]]) { target = canonByCode[m[1]]; healCode++; }
+              else {
+                target = accounts.find(function (a) { return a && a.isActive !== false && String(a.nameAr || "").trim() === nm; }) || null;
+                if (target) healName++;
+              }
+            }
+          }
+        }
+        if (target) {
+          l.accountId = Number(target.id);
+          l.accountName = String(target.code || "") + " - " + String(target.nameAr || "");
+          ch = true;
+        } else if (!(idNum > 0 && byId[idNum])) {
+          unresolved++;
+          const wk = "acct:orphan:" + String(e.id) + ":" + String(idNum || 0);
+          if (!healOrphanWarned[wk]) {
+            healOrphanWarned[wk] = 1;
+            try { quietGuardWarn(wk, "سطر قيد بلا حساب مطابق — قيد " + e.id + " («" + String((l && l.accountName) || "") + "»)"); } catch (e2) { }
+          }
+        }
+      });
+      if (ch) { healJournalRow(e); touchedEntries++; }
+    });
+    let deactivated = 0;
+    Object.keys(dupIdToCanon).forEach(function (k) {
+      const dup = byId[Number(k)];
+      if (!dup || dup.isActive === false) return;
+      const stillUsed = journalEntries.some(function (e) {
+        return Array.isArray(e.lines) && e.lines.some(function (l) { return Number(l && l.accountId) === Number(dup.id); });
+      });
+      if (stillUsed) return;
+      const hasActiveChildren = accounts.some(function (a) { return a && a.isActive !== false && Number(a.parentId) === Number(dup.id); });
+      if (hasActiveChildren) return;
+      if (isDirtyNew(dup)) {
+        const idx = (accounts || []).findIndex(function (x) { return x && Number(x.id) === Number(dup.id); });
+        if (idx >= 0) accounts.splice(idx, 1);
+        try { if (accountsSnap) accountsSnap.delete(Number(dup.id)); } catch (e) { }
+        try { accountsDirty.delete(Number(dup.id)); } catch (e) { }
+        deactivated++;
+        return;
+      }
+      dup.isActive = false;
+      try { accountsDirty.add(Number(dup.id)); } catch (e) { }
+      deactivated++;
+    });
+    if (touchedEntries || deactivated) {
+      try { quietGuardWarn("acct:heal", "حارس الحسابات: سطور انتقلت من مكرر=" + healDup + "، بالكود=" + healCode + "، بالاسم=" + healName + "، تصادم أرقام=" + healMis + "، بلا مطابق=" + unresolved + "، قيود اتعدلت=" + touchedEntries + "، حسابات مكررة اتعطّلت=" + deactivated); } catch (e) { }
+      try { saveAccounts(); } catch (e) { }
+      try { persistJournal(); } catch (e) { }
+    } else if (unresolved) {
+      try { quietGuardWarn("acct:orphan:count", "سطور قيود بلا حساب مطابق: " + unresolved); } catch (e) { }
+    }
+    return touchedEntries;
+  }
+
   // أسطر القيود بتيجي ملحقة بالسحب؛ لو رجعت فاضية (سقف الصفحات) نستخدم أسطرنا المحلية.
   function keepJournalLines(c, loc) {
     const row = Object.assign({}, c);
@@ -14555,6 +14669,8 @@ function saveSettings() {
           try { recalculateSupplierBalances(); } catch (e) { }
         }
         if (touched["accounts"] && typeof accountsRebase === "function") { try { accountsRebase(); } catch (e) { } }
+        /* 🛡 بناء 48: علاج سطور القيود اليتيمة بعد اكتمال الدمج وقبل المرآة/الرسم. */
+        if (touched["journal_entries"] || touched["accounts"]) { try { healOrphanJrnLines(); } catch (e) { } }
         /* 🧱 بناء 286: منقّي السحابة بيلمّ تكرار الإنستا في `mergedFromIds`؛ نطبّقه هنا بصمت
            عشان القايمة تتصلح في نفس الجلسة من غير ما «تحديث من السحابة» يكتب للسحابة. */
         if (touched["treasury"] && typeof ensureDefaultTreasuries === "function") {
@@ -21767,7 +21883,8 @@ id: nextVoucherId(),
       document.body.appendChild(dl);
     }
     dl.innerHTML = "";
-    accounts.filter((a) => a.parentId !== 0 && a.isActive).forEach((a) => {
+    /* 🛡 بناء 48: أطراف الدليل بس — حساب له فروع ممنوع يتقيد عليه (نفس حارس السندات). */
+    accounts.filter((a) => jrnAccLeaf(a)).forEach((a) => {
       const opt = document.createElement("option");
       opt.value = a.code + " - " + a.nameAr;
       dl.appendChild(opt);
@@ -21811,7 +21928,8 @@ id: nextVoucherId(),
   function resolveJournalAccount(text) {
     const q = String(text || "").trim();
     if (!q) return null;
-    const list = accounts.filter((a) => a.parentId !== 0 && a.isActive);
+    // 🛡 بناء 48: الأطراف بس حتى لو المستخدم كتب اسم/كود حساب أب بالكامل
+    const list = accounts.filter((a) => jrnAccLeaf(a));
     let hit = list.find((a) => String(a.code) === q) || list.find((a) => a.code && q.startsWith(a.code) && q.slice(a.code.length).trim().startsWith("-"));
     if (hit) return hit;
     hit = list.find((a) => a.nameAr === q);
@@ -22585,7 +22703,12 @@ id: nextVoucherId(),
 
   // حساب مخصص (مش من الدليل القياسي) — ينشأ مرة واحدة عند أول احتياج، بلا أي ترقية SQL
   function ensureCustomAcc(code, name, parentCode, type) {
-    let a = accounts.find((x) => x && String(x.code) === String(code));
+    /* 🛡 بناء 48 (حارس هوية الحسابات — مرآة ويب 344): لو فيه حسابات مكررة بنفس الكود
+       (جهازين أنشآ الحساب المخصص منفصلين)، القانوني هو النشط صاحب أقل رقم.
+       المعطّل المكرر ما يتنشّطش طالما فيه نشط بنفس الكود. */
+    const sameCode = accounts.filter((x) => x && String(x.code) === String(code));
+    let a = sameCode.filter((x) => x.isActive !== false).sort((x, y) => (Number(x.id) || 0) - (Number(y.id) || 0))[0] || null;
+    if (!a) a = sameCode[0] || null;
     if (a) { if (a.isActive === false) a.isActive = true; return a; }
     a = accByCode(code, name);
     if (a) { if (a.isActive === false) a.isActive = true; return a; }
