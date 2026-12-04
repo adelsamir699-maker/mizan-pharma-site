@@ -19793,6 +19793,8 @@ id: nextVoucherId(),
       wh.innerHTML = "";
       warehouseList().forEach((w) => { const o = document.createElement("option"); o.value = w; o.textContent = w; wh.appendChild(o); });
       wh.value = vanMainWh();
+      /* D4b: لو «المخزن الرئيسي» مش في القايمة تفضل فاضية والتحميل يترفض بصمت. اختار الأول بدل الفراغ. */
+      if (!wh.value && wh.options.length) wh.value = wh.options[0].value;
       const s = $("#vanLoadSearch"); if (s) s.value = "";
       vanLoadDraft = [];                    // 🧱 بناء 267: كل فتحة تبدأ نضيفة
       renderVanLoadAll();
@@ -20610,6 +20612,15 @@ id: nextVoucherId(),
     wh.innerHTML = "";
     warehouseList().forEach((w) => { const o = document.createElement("option"); o.value = w; o.textContent = w; wh.appendChild(o); });
     wh.value = trip.loadWarehouse || vanMainWh();
+    /* D4: لو مخزن التحميل مش في القايمة (المندوب شايف عربيته بس) كانت القايمة تفضل فاضية والتصفية تترفض بصمت. */
+    if (!wh.value && wh.options.length) wh.value = wh.options[0].value;
+    try {
+      const lb = document.querySelector('label[for="vanSettleWh"]');
+      if (lb) {
+        const isCar = wh.value && vanCarNames().indexOf(wh.value) >= 0;
+        lb.textContent = isCar ? "باقي البضاعة هيفضل في العربية (مش بيرجع للمخزن)" : "باقي البضاعة يرجع إلى";
+      }
+    } catch (e) { }
     const tsel = $("#vanSettleTreasury");
     tsel.innerHTML = "";
     (treasury || []).forEach((t) => { if (t && t.type === "cash") { const o = document.createElement("option"); o.value = String(t.id); o.textContent = t.name; tsel.appendChild(o); } });
