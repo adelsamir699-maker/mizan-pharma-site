@@ -11193,7 +11193,10 @@ function saveSettings() {
     const sel = document.getElementById("cmbPosWarehouse");
     if (!sel) return;
     const r = cwResolve();
-    if (!r) return;
+    if (!r) {
+      if (sel.dataset.cwLocked === "1") { sel.disabled = false; sel.title = ""; delete sel.dataset.cwLocked; }
+      return;
+    }
     try { if (vanInVanSaleMode()) return; } catch (e) { }
     const wrap = sel.closest(".fld-wh");
     if (wrap && wrap.hidden) return;
@@ -11204,6 +11207,7 @@ function saveSettings() {
       CW_LAST_WH = sel.value;
     }
     sel.disabled = !!r.lock;
+    if (r.lock) sel.dataset.cwLocked = "1"; else delete sel.dataset.cwLocked;
     sel.title = r.lock ? "المستودع ده مقفول من صاحب الشركة" : "";
     try { posUpdateBadge(null); } catch (e) { }
   }
