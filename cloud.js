@@ -1315,6 +1315,64 @@
       pushFailedMark(reportName, mapLid ? mapLid(r.local_id) : r.local_id);
     });
   }
+  /* 🧱 بناء 372: الدفعة الذرّية v2 — صف قيد واحد مكرر المفتاح (23505 على
+     uq_journal_org_ref_partial) كان بيسقّط الدفعة كلها، والطابور يعيدها للأبد
+     ⇒ مبيعات الجهاز ما توصلش السحابة بلا أي رسالة. هنا بنقرأ السحابة بمفاتيح
+     صفوف القيود في الدفعة، وأي صف السحابة عندها نفس مفتاح المستند برقم محلي
+     مختلف بنفكّه بنفس منطق السطر الواحد (resolveJournalDup: مطابق ⇒ يتشال
+     محليًا، مختلف ⇒ يتعلّق للمراجعة) وبعدها الدفعة تتبعت تاني مرة واحدة. */
+  function batchJournalRows(ops) {
+    var out = [];
+    (ops || []).forEach(function (o) {
+      if (o && o.table === "journal_entries" && Array.isArray(o.rows)) out = out.concat(o.rows);
+    });
+    return out;
+  }
+  function stripBatchJournalRows(ops, chunks, kill) {
+    var strip = function (list) {
+      (list || []).forEach(function (o) {
+        if (o && o.table === "journal_entries" && Array.isArray(o.rows)) {
+          o.rows = o.rows.filter(function (r) { return !(r && kill[String(r.local_id)]); });
+        }
+      });
+    };
+    strip(ops);
+    (chunks || []).forEach(strip);
+  }
+  function resolveBatchDupRefs(client, ops, chunks) {
+    var rows = batchJournalRows(ops).filter(function (r) { return r && String(r.ref_id || "").trim(); });
+    if (!rows.length) return Promise.resolve(0);
+    var refs = rows.map(function (r) { return String(r.ref_id).trim(); });
+    var uniq = refs.filter(function (v, i) { return refs.indexOf(v) === i; }).slice(0, 200);
+    var q;
+    try { q = orgScoped(client.from("journal_entries").select("id, local_id, ref_id")).in("ref_id", uniq); }
+    catch (e) { return Promise.resolve(0); }
+    return q.then(function (res) {
+      if (!res || res.error) return 0;
+      var cloudLid = {};
+      (res.data || []).forEach(function (x) {
+        var k = String((x && x.ref_id) || "").trim();
+        if (k && cloudLid[k] == null) cloudLid[k] = Number(x.local_id);
+      });
+      var doomed = rows.filter(function (r) {
+        var k = String(r.ref_id || "").trim();
+        return cloudLid[k] != null && cloudLid[k] !== Number(r.local_id);
+      });
+      if (!doomed.length) return 0;
+      var chain = Promise.resolve(), done = 0;
+      doomed.forEach(function (r) {
+        chain = chain.then(function () {
+          return resolveJournalDup(client, r, "journal_entries").then(function () { done++; }, function () { });
+        });
+      });
+      return chain.then(function () {
+        var kill = {};
+        doomed.forEach(function (r) { kill[String(r.local_id)] = 1; });
+        stripBatchJournalRows(ops, chunks, kill);
+        return done;
+      });
+    }).catch(function () { return 0; });
+  }
   function upsertChunkResilient(client, table, rows, reportName, mapLid) {
     return upsertRowsSmart(client, table, rows).then(function (saved) {
       saved = saved || [];
@@ -1800,26 +1858,37 @@
     Promise.resolve().then(function () {
       // 🛡 حارس التفريغ: نمرر بصمة الجهاز صراحة للـ RPC بجانب الهيدر (السيرفر يفضّل البارامتر).
       var ep = (DATA.currentResetEpoch && DATA.currentResetEpoch()) || 0;
-      var merged = {}, movesApplied;
-      var chain = Promise.resolve();
-      chunks.forEach(function (part, ci) {
-        chain = chain.then(function () {
-          return DATA.client().rpc(useV2 ? "mizan_sync_batch_v2" : "mizan_sync_batch", { p_ops: part, p_epoch: ep > 0 ? ep : null }).then(function (r) {
-            if (r && r.error) throw r.error;
-            var d = r && r.data;
-            if (d && typeof d === "object") {
-              if (d.stock_moves_applied !== undefined) { movesApplied = (movesApplied || 0) + Number(d.stock_moves_applied || 0); }
-              Object.keys(d).forEach(function (t) {
-                if (t === "stock_moves_applied") return;
-                if (Array.isArray(d[t])) merged[t] = (merged[t] || []).concat(d[t]);
-              });
-            }
+      var send = function () {
+        var merged = {}, movesApplied;
+        var chain = Promise.resolve();
+        chunks.forEach(function (part, ci) {
+          chain = chain.then(function () {
+            return DATA.client().rpc(useV2 ? "mizan_sync_batch_v2" : "mizan_sync_batch", { p_ops: part, p_epoch: ep > 0 ? ep : null }).then(function (r) {
+              if (r && r.error) throw r.error;
+              var d = r && r.data;
+              if (d && typeof d === "object") {
+                if (d.stock_moves_applied !== undefined) { movesApplied = (movesApplied || 0) + Number(d.stock_moves_applied || 0); }
+                Object.keys(d).forEach(function (t) {
+                  if (t === "stock_moves_applied") return;
+                  if (Array.isArray(d[t])) merged[t] = (merged[t] || []).concat(d[t]);
+                });
+              }
+            });
           });
         });
-      });
-      return chain.then(function () {
-        if (movesApplied !== undefined) merged.stock_moves_applied = movesApplied;
-        return { data: merged };
+        return chain.then(function () {
+          if (movesApplied !== undefined) merged.stock_moves_applied = movesApplied;
+          return { data: merged };
+        });
+      };
+      /* 🧱 بناء 372: قيد مكرر المفتاح كان بيسقّط الدفعة الذرّية كلها للأبد ⇒ مبيعات الجهاز
+         ما توصلش السحابة بلا رسالة. نفكّ الصفوف المكررة ونعيد الإرسال مرة واحدة. */
+      return send().catch(function (e) {
+        if (!(useV2 && dupRefError(e))) throw e;
+        return resolveBatchDupRefs(DATA.client(), ops, chunks).then(function (n) {
+          if (!n) throw e;
+          return send();
+        });
       });
     }).then(function (res) {
       if (res && res.error) throw res.error;
