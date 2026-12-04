@@ -11159,7 +11159,8 @@ function saveSettings() {
   let CW_APPLIED_FOR = "";      // org|user اللي اتطبّق له الافتراضي في الجلسة دي
   let CW_LAST_WH = "";
   function cwNorm(x) { try { if (typeof whNameNorm === "function") return whNameNorm(x); } catch (e) { } return String(x == null ? "" : x).replace(/\s+/g, " ").trim(); }
-  function cwKey() { try { return nbUserKey(); } catch (e) { return ""; } }
+  function cwKey() { try { const m = window.DATA && DATA.me && DATA.me(); return (m && m.id) ? String(m.id) : ""; } catch (e) { return ""; } }
+  function cwName() { try { const p = DATA.getProfile && DATA.getProfile(); return (p && (p.full_name || p.username)) || nbUserKey() || "كاشير"; } catch (e) { return "كاشير"; } }
   function cwMine() {
     try {
       const k = cwKey(); if (!k || !CW_CFG || !CW_CFG.map) return null;
@@ -11214,12 +11215,12 @@ function saveSettings() {
     if (r && r.lock && sel.value !== r.wh) {
       const tried = sel.value;
       sel.value = r.wh;
-      try { addActivity("مستودع الكاشير", cwKey() + " حاول تغيير مستودع البيع من «" + r.wh + "» إلى «" + tried + "» والمستودع مقفول — اتمنع."); } catch (e) { }
+      try { addActivity("مستودع الكاشير", cwName() + " حاول تغيير مستودع البيع من «" + r.wh + "» إلى «" + tried + "» والمستودع مقفول — اتمنع."); } catch (e) { }
       toast("المستودع مقفول من صاحب الشركة.", "warning");
       return;
     }
     if (sel.value !== CW_LAST_WH) {
-      try { addActivity("مستودع الكاشير", cwKey() + " غيّر مستودع البيع من «" + CW_LAST_WH + "» إلى «" + sel.value + "»."); } catch (e) { }
+      try { addActivity("مستودع الكاشير", cwName() + " غيّر مستودع البيع من «" + CW_LAST_WH + "» إلى «" + sel.value + "»."); } catch (e) { }
       CW_LAST_WH = sel.value;
     }
   }
@@ -11239,17 +11240,17 @@ function saveSettings() {
       if (!o) throw new Error("لا يوجد حساب مرتبط بشركة");
       return DATA.orgMembers(o.org_id);
     }).then(function (rows) {
-      const members = (rows || []).filter(function (u) { return u && u.username && !u.is_superadmin; });
+      const members = (rows || []).filter(function (u) { return u && u.user_id && !u.is_superadmin; });
       const whs = warehouseList();
       const map = (CW_CFG && CW_CFG.map) || {};
       st.textContent = "اختار لكل حساب المستودع اللي يبيع منه تلقائيًا. «بدون تحديد» = زي ما كان (أول مستودع). «قفل» = الكاشير ما يقدرش يغيّره.";
       let h = '<div style="overflow:auto"><table class="data-table"><thead><tr><th>الحساب</th><th>الاسم</th><th>المستودع الافتراضي</th><th>قفل</th></tr></thead><tbody>';
       members.forEach(function (u) {
-        const k = String(u.username).toLowerCase();
+        const k = String(u.user_id);
         const e = map[k] || {};
         let opts = '<option value="">— بدون تحديد —</option>';
         whs.forEach(function (w) { opts += '<option value="' + esc(w) + '"' + (e.wh && cwNorm(e.wh) === cwNorm(w) ? " selected" : "") + ">" + esc(w) + "</option>"; });
-        h += '<tr data-cw-user="' + esc(k) + '"><td><code>' + esc(u.username) + "</code></td><td>" + esc(u.full_name || "—") +
+        h += '<tr data-cw-user="' + esc(k) + '" data-cw-name="' + esc(u.username || u.full_name || "") + '"><td><code>' + esc(u.username || "—") + "</code></td><td>" + esc(u.full_name || "—") +
           '</td><td><select class="inp cw-wh">' + opts + '</select></td><td><input type="checkbox" class="cw-lock"' + (e.lock === true ? " checked" : "") + "></td></tr>";
       });
       h += "</tbody></table></div>";
@@ -11261,7 +11262,7 @@ function saveSettings() {
         lst.querySelectorAll("tr[data-cw-user]").forEach(function (tr) {
           const w = tr.querySelector(".cw-wh").value;
           if (!w) return;
-          nm[tr.getAttribute("data-cw-user")] = { wh: w, lock: tr.querySelector(".cw-lock").checked };
+          nm[tr.getAttribute("data-cw-user")] = { wh: w, lock: tr.querySelector(".cw-lock").checked, n: tr.getAttribute("data-cw-name") || "" };
         });
         const cfg = { v: 1, map: nm, at: new Date().toISOString() };
         bSave.disabled = true;
