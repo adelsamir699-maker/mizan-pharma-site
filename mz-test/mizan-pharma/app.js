@@ -2950,7 +2950,12 @@
         if (!now.has(id) && !st.snap.has(id)) st.dirty.delete(id);
       });
       st.snap.forEach(function (sig, id) {
-        if (!now.has(id)) st.removed.add(id);
+        if (now.has(id)) return;
+        /* 🛡 بناء 375: الاستبعاد/التعليق محلي فقط — لا يتتحول أبدًا لمسح سحابي.
+           قبل كده: قيد مستبعد كان بيتحط في removed فيتطلع delete بـ local_id،
+           ولو الرقم المحلي محجوز على السحابة لمستند تاني كان بيمسح قيد المستند الغلط. */
+        if (skipFn && skipFn(id)) return;
+        st.removed.add(id);
       });
       /* 🧱 بناء 241: كل تغيير محلي بيتسجّل على القرص فورًا — لأن الموبايل بيتقفل
          والمؤقّت (setTimeout) ما كانش لسه ضرب، فالطابور كان بيروح مع الذاكرة. */
