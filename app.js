@@ -27236,6 +27236,24 @@ id: nextVoucherId(),
   function settFieldEl(prefix, name) {
     return document.getElementById(prefix + name) || document.getElementById(name);
   }
+  /* 🧱 بناء 354: هل شاشة الإعدادات اتعمرت من صف المؤسسة؟ صناديق «على الفاتورة» ما تتحسبش
+     إلا بعد التعبئة، وإلا حفظ الإعدادات يقلبها false من غير ما المستخدم يشوفها. */
+  const INV_BOXES_FILLED = {};
+  /* بناء 354d: آخر نسخة كاملة من organizations.invoice_fields مقروءة من السحابة.
+     سببها: حمولة mizan_client_sett مش مضمون إنها ترجّع invoice_fields، والحفظ بيستبدل
+     العمود بالكامل ⇒ لو بنينا الكائن من صناديق مش معمّرة بنمسح المفاتيح. */
+  let INV_ROW_CACHE = null;
+  function invRowMerge(obj) {
+    const out = {};
+    if (INV_ROW_CACHE && typeof INV_ROW_CACHE === "object") Object.assign(out, INV_ROW_CACHE);
+    if (obj && typeof obj === "object") Object.assign(out, obj);
+    return out;
+  }
+  function invRowHasPrintKeys(o) {
+    return !!(o && typeof o === "object" && ["name", "address", "phone", "tax_number"].some(function (k) {
+      return Object.prototype.hasOwnProperty.call(o, k);
+    }));
+  }
 
   // تعبئة حقول بيانات المنشأة / الضريبة من كائن org (سحابة)
   function settFillOrgFields(prefix) {
@@ -27299,9 +27317,13 @@ id: nextVoucherId(),
     g("setPaper", src.paper_size || "A4");
     g("setWarranty", src.warranty_terms || "");
     // صناديق «على الفاتورة» (ترحيل ٣٣)
-    const f = normalizeInvFields(src.invoice_fields);
+    /* 354d: نعبّي من صف المؤسسة الكامل (حمولة السحابة + النسخة المقروءة من العمود نفسه) */
+    const rowInv = invRowMerge(src.invoice_fields);
+    const f = normalizeInvFields(rowInv);
     [["setInvName", "name"], ["setInvPhone", "phone"], ["setInvAddress", "address"], ["setInvVat", "tax_number"]]
       .forEach(([id, k]) => { const el = settFieldEl(prefix, id); if (el) el.checked = !!f[k]; });
+    /* الشاشة تتحسب «معمّرة من الصف» بس لو الصف فعلاً فيه مفاتيح الطباعة */
+    INV_BOXES_FILLED[prefix] = invRowHasPrintKeys(rowInv);
     // 🆕 T3: اختيار «اطبع فاتورة المبيعات أوتوماتيك؟» (القيمة الخام جوه invoice_fields)
     const apEl = settFieldEl(prefix, "setAutoPrintSale");
     if (apEl) apEl.value = autoPrintSaleInvoice() ? "1" : "0";
@@ -27345,15 +27367,25 @@ id: nextVoucherId(),
     // 🆕 بناء 180: نفس الحماية لاختيار «تعديل سعر الصنف وقت فاتورة البيع»
     const prevPriceEdit = (org.invoice_fields && typeof org.invoice_fields === "object")
       ? org.invoice_fields.price_edit : undefined;
-    org.invoice_fields = {
-      name: chk("setInvName"),
-      address: chk("setInvAddress"),
-      phone: chk("setInvPhone"),
-      tax_number: chk("setInvVat")
-    };
+    /* 🧱 بناء 354: حماية صناديق «على الفاتورة» — الحفظ ما يقلبش name/address/phone/tax_number
+       لـ false لمجرد إن الخانة مش محمّلة/مش ظاهرة. لو المفتاح مش موجود في صف المؤسسة أصلًا
+       ما نكتبهوش خالص (غيابه = الطباعة الافتراضية)، ونكتب true بس لو المستخدم فعّلها بنفسه. */
+    /* 354d: الأساس = صف المؤسسة الكامل؛ نغيّر مفتاح بس لو الشاشة اتعمرت من الصف فعلاً
+       (وقتها اختيار المستخدم هو الحكم). غير كده الصف زي ما هو حرفيًا. */
+    const invPrev = invRowMerge(org.invoice_fields);
+    const invFilled = !!INV_BOXES_FILLED[prefix];
+    const invNext = Object.assign({}, invPrev);
+    [["name", "setInvName"], ["address", "setInvAddress"], ["phone", "setInvPhone"], ["tax_number", "setInvVat"]]
+      .forEach(function (pair) {
+        const k = pair[0], id = pair[1];
+        const el = settFieldEl(prefix, id);
+        if (invFilled && el) invNext[k] = (el.checked === true);
+        else if (!Object.prototype.hasOwnProperty.call(invPrev, k) && el && el.checked === true) invNext[k] = true;
+      });
+    org.invoice_fields = invNext;
     // 🆕 T3: «اطبع فاتورة المبيعات أوتوماتيك؟» (لو الخانة موجودة نحفظ اختيار صاحب الشركة)
     const autoSelRaw = v("setAutoPrintSale");
-    if (autoSelRaw !== null) {
+    if (invFilled && autoSelRaw !== null) {
       org.invoice_fields.auto_print_sale = (autoSelRaw === "1");
       try { settings.autoPrintSale = org.invoice_fields.auto_print_sale; } catch (e) {}
     } else if (prevAutoPrint !== undefined) {
@@ -27361,7 +27393,7 @@ id: nextVoucherId(),
     }
     const prevPostSaveBar = (org.invoice_fields && typeof org.invoice_fields === "object") ? org.invoice_fields.post_save_bar : undefined;
     const psSelRaw = v("setPostSaveBar");
-    if (psSelRaw !== null) {
+    if (invFilled && psSelRaw !== null) {
       org.invoice_fields.post_save_bar = (psSelRaw === "1");
       try { settings.postSaveBar = org.invoice_fields.post_save_bar; } catch (e) { }
     } else if (prevPostSaveBar !== undefined) {
@@ -27371,7 +27403,7 @@ id: nextVoucherId(),
     const prevBkpPeriod = (org.invoice_fields && typeof org.invoice_fields === "object")
       ? org.invoice_fields.backup_period : undefined;
     const bkpSelRaw = v("csetBackupPeriod");
-    if (bkpSelRaw !== null && ["off", "daily", "weekly", "monthly"].indexOf(bkpSelRaw) !== -1) {
+    if (invFilled && bkpSelRaw !== null && ["off", "daily", "weekly", "monthly"].indexOf(bkpSelRaw) !== -1) {
       org.invoice_fields.backup_period = bkpSelRaw;
       try { settings.backupPeriod = bkpSelRaw; } catch (e) { }
     } else if (prevBkpPeriod !== undefined) {
@@ -27382,7 +27414,7 @@ id: nextVoucherId(),
     }
     // 🆕 بناء 180: «تعديل سعر الصنف وقت فاتورة البيع؟» (يبقى خام: normalizeInvFields ما بيعرفوش)
     const peSelRaw = v("setPriceEdit");
-    if (peSelRaw !== null) {
+    if (invFilled && peSelRaw !== null) {
       org.invoice_fields.price_edit = (peSelRaw === "1");
       try { settings.priceEdit = org.invoice_fields.price_edit; } catch (e) {}
     } else if (prevPriceEdit !== undefined) {
@@ -27789,6 +27821,7 @@ id: nextVoucherId(),
       return;
     }
     const doAfter = () => {
+      try { INV_ROW_CACHE = Object.assign({}, (payload.org.invoice_fields && typeof payload.org.invoice_fields === "object") ? payload.org.invoice_fields : {}); } catch (e) { }
       applyTaxSettings(payload.org.tax_enabled, payload.org.tax_rate, payload.org.tax_buy_enabled, payload.org.tax_rate_buy);
       mirrorOrgToSettings(payload.org);
       addActivity("إعدادات", "تعديل إعدادات المؤسسة");
@@ -28062,7 +28095,11 @@ id: nextVoucherId(),
       if (!c || !org) return Promise.resolve(null);
       return Promise.resolve(c.from("organizations").select("invoice_fields").eq("id", org).limit(1))
         .then(function (r) {
-          if (r && !r.error && r.data && r.data[0] && r.data[0].invoice_fields) bkpState = r.data[0].invoice_fields;
+          if (r && !r.error && r.data && r.data[0]) {
+            var invRow = (r.data[0].invoice_fields && typeof r.data[0].invoice_fields === "object") ? r.data[0].invoice_fields : null;
+            INV_ROW_CACHE = invRow || {};
+            if (invRow) bkpState = invRow;
+          }
           try { fillBackupReminderUi(); } catch (e) { }
           return bkpState;
         }, function () { return null; });
