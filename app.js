@@ -6043,7 +6043,7 @@ function saveSettings() {
     if (name === "users") renderUsers();
     if (name === "audit") renderAudit();
     if (name === "settings") loadSettingsForm();
-    if (name === "clientSettings") { loadClientSettingsForm(); try { renderNbBox(); } catch (e) { } }
+    if (name === "clientSettings") { loadClientSettingsForm(); try { renderNbBox(); } catch (e) { } try { renderCwBox(); } catch (e) { } }
     // 🆕 بناء 119: كان الشرط بيقرأ window.refreshPresenceCard (محدّتش معروفة) ⇒ السطر
     // ده كان ما ينفّذش حاجة. الدالتين في نفس النطاق، فنناديهم على طول.
     if (name === "admin") { startPresenceView(); refreshPresenceCard(); }
@@ -11151,6 +11151,137 @@ function saveSettings() {
     });
   }
 
+
+  /* 🏬 بناء 363 — مستودع افتراضي لكل كاشير (طلب المالك 04/12).
+     يتحدد من «إعدادات مؤسستك ← مستودع الكاشير». الكاشير يقدر يغيّره من شاشة البيع وقت الشغل،
+     ولو المالك قفله ما يقدرش. كل تغيير بيتسجّل في سجل العمليات. غير محدد = السلوك القديم بالحرف. */
+  let CW_CFG = null;            // { v:1, map: { <username lower>: { wh:"اسم المستودع", lock:true|false } } }
+  let CW_APPLIED_FOR = "";      // org|user اللي اتطبّق له الافتراضي في الجلسة دي
+  let CW_LAST_WH = "";
+  function cwNorm(x) { try { if (typeof whNameNorm === "function") return whNameNorm(x); } catch (e) { } return String(x == null ? "" : x).replace(/\s+/g, " ").trim(); }
+  function cwKey() { try { const m = window.DATA && DATA.me && DATA.me(); return (m && m.id) ? String(m.id) : ""; } catch (e) { return ""; } }
+  function cwName() { try { const p = DATA.getProfile && DATA.getProfile(); return (p && (p.full_name || p.username)) || nbUserKey() || "كاشير"; } catch (e) { return "كاشير"; } }
+  function cwMine() {
+    try {
+      const k = cwKey(); if (!k || !CW_CFG || !CW_CFG.map) return null;
+      const e = CW_CFG.map[k];
+      return (e && typeof e === "object" && e.wh) ? e : null;
+    } catch (e) { return null; }
+  }
+  function cwResolve() {
+    const m = cwMine(); if (!m) return null;
+    let list = []; try { list = warehouseList(); } catch (e) { }
+    const hit = list.find(function (w) { return cwNorm(w) === cwNorm(m.wh); });
+    return hit ? { wh: hit, lock: m.lock === true } : null;
+  }
+  function cwLoad(st) {
+    CW_CFG = (st && st.cashierWh && typeof st.cashierWh === "object" && st.cashierWh.map) ? st.cashierWh : null;
+    try { cwApplyToPos(); } catch (e) { }
+  }
+  let CW_FETCHED = "", CW_FETCHED_AT = 0;
+  function cwEnsure() {
+    try {
+      const org = nbOrgId();
+      if (!org || !(A.online && window.DATA && DATA.clientSett)) return;
+      if (CW_FETCHED === org && Date.now() - CW_FETCHED_AT < 300000) return;
+      CW_FETCHED = org; CW_FETCHED_AT = Date.now();
+      DATA.clientSett().then(function (p) { cwLoad(p && p.org && p.org.settings); }).catch(function () { CW_FETCHED = ""; });
+    } catch (e) { }
+  }
+  function cwApplyToPos() {
+    cwEnsure();
+    const sel = document.getElementById("cmbPosWarehouse");
+    if (!sel) return;
+    const r = cwResolve();
+    if (!r) {
+      if (sel.dataset.cwLocked === "1") { sel.disabled = false; sel.title = ""; delete sel.dataset.cwLocked; }
+      return;
+    }
+    try { if (vanInVanSaleMode()) return; } catch (e) { }
+    const wrap = sel.closest(".fld-wh");
+    if (wrap && wrap.hidden) return;
+    const tag = nbOrgId() + "|" + cwKey();
+    if (CW_APPLIED_FOR !== tag || r.lock) {
+      if (sel.value !== r.wh) sel.value = r.wh;
+      CW_APPLIED_FOR = tag;
+      CW_LAST_WH = sel.value;
+    }
+    sel.disabled = !!r.lock;
+    if (r.lock) sel.dataset.cwLocked = "1"; else delete sel.dataset.cwLocked;
+    sel.title = r.lock ? "المستودع ده مقفول من صاحب الشركة" : "";
+    try { posUpdateBadge(null); } catch (e) { }
+  }
+  function cwOnChange() {
+    const sel = document.getElementById("cmbPosWarehouse");
+    if (!sel) return;
+    const m = cwMine(); if (!m) { CW_LAST_WH = sel.value; return; }
+    const r = cwResolve();
+    if (r && r.lock && sel.value !== r.wh) {
+      const tried = sel.value;
+      sel.value = r.wh;
+      try { addActivity("مستودع الكاشير", cwName() + " حاول تغيير مستودع البيع من «" + r.wh + "» إلى «" + tried + "» والمستودع مقفول — اتمنع."); } catch (e) { }
+      toast("المستودع مقفول من صاحب الشركة.", "warning");
+      return;
+    }
+    if (sel.value !== CW_LAST_WH) {
+      try { addActivity("مستودع الكاشير", cwName() + " غيّر مستودع البيع من «" + CW_LAST_WH + "» إلى «" + sel.value + "»."); } catch (e) { }
+      CW_LAST_WH = sel.value;
+    }
+  }
+  function renderCwBox() {
+    const box = document.getElementById("cwBox");
+    if (!box) return;
+    let p = null; try { p = DATA.getProfile && DATA.getProfile(); } catch (e) { }
+    if (!isOrgAdmin(p)) { box.hidden = true; return; }
+    box.hidden = false;
+    const st = document.getElementById("cwStatus"), lst = document.getElementById("cwList"), act = document.getElementById("cwActions");
+    st.textContent = "جارٍ تحميل الحسابات...";
+    lst.innerHTML = ""; act.innerHTML = "";
+    Promise.all([DATA.clientSett(), DATA.orgInfo()]).then(function (res) {
+      const pl = res[0], o = res[1];
+      const sett = (pl && pl.org && pl.org.settings) || {};
+      CW_CFG = (sett.cashierWh && sett.cashierWh.map) ? sett.cashierWh : null;
+      if (!o) throw new Error("لا يوجد حساب مرتبط بشركة");
+      return DATA.orgMembers(o.org_id);
+    }).then(function (rows) {
+      const members = (rows || []).filter(function (u) { return u && u.user_id && !u.is_superadmin; });
+      const whs = warehouseList();
+      const map = (CW_CFG && CW_CFG.map) || {};
+      st.textContent = "اختار لكل حساب المستودع اللي يبيع منه تلقائيًا. «بدون تحديد» = زي ما كان (أول مستودع). «قفل» = الكاشير ما يقدرش يغيّره.";
+      let h = '<div style="overflow:auto"><table class="data-table"><thead><tr><th>الحساب</th><th>الاسم</th><th>المستودع الافتراضي</th><th>قفل</th></tr></thead><tbody>';
+      members.forEach(function (u) {
+        const k = String(u.user_id);
+        const e = map[k] || {};
+        let opts = '<option value="">— بدون تحديد —</option>';
+        whs.forEach(function (w) { opts += '<option value="' + esc(w) + '"' + (e.wh && cwNorm(e.wh) === cwNorm(w) ? " selected" : "") + ">" + esc(w) + "</option>"; });
+        h += '<tr data-cw-user="' + esc(k) + '" data-cw-name="' + esc(u.username || u.full_name || "") + '"><td><code>' + esc(u.username || "—") + "</code></td><td>" + esc(u.full_name || "—") +
+          '</td><td><select class="inp cw-wh">' + opts + '</select></td><td><input type="checkbox" class="cw-lock"' + (e.lock === true ? " checked" : "") + "></td></tr>";
+      });
+      h += "</tbody></table></div>";
+      lst.innerHTML = h;
+      const bSave = document.createElement("button");
+      bSave.type = "button"; bSave.className = "btn green"; bSave.textContent = "💾 حفظ مستودعات الكاشير";
+      bSave.addEventListener("click", function () {
+        const nm = {};
+        lst.querySelectorAll("tr[data-cw-user]").forEach(function (tr) {
+          const w = tr.querySelector(".cw-wh").value;
+          if (!w) return;
+          nm[tr.getAttribute("data-cw-user")] = { wh: w, lock: tr.querySelector(".cw-lock").checked, n: tr.getAttribute("data-cw-name") || "" };
+        });
+        const cfg = { v: 1, map: nm, at: new Date().toISOString() };
+        bSave.disabled = true;
+        DATA.saveClientSett({ org: { settings: { cashierWh: cfg } } }).then(function () {
+          CW_CFG = cfg; CW_APPLIED_FOR = "";
+          try { cwApplyToPos(); } catch (e) { }
+          try { addActivity("مستودع الكاشير", "المالك حدّث المستودع الافتراضي للكاشير (" + Object.keys(nm).length + " حساب)."); } catch (e) { }
+          toast("اتحفظ مستودع الكاشير ✅", "success");
+          bSave.disabled = false;
+        }).catch(function (e) { toast("فشل الحفظ: " + (e && e.message || e), "error"); bSave.disabled = false; });
+      });
+      act.appendChild(bSave);
+    }).catch(function (e) { st.textContent = "تعذّر التحميل: " + (e && e.message || e); });
+  }
+
   function renderSalesLookups() {
     recalculateCustomerBalances();
     const custInp = $("#cmbPosCustomer");
@@ -11174,6 +11305,7 @@ function saveSettings() {
     fillPosDatalist();
     posUpdatePartyBalance("sale");
     try { applyPosRepMode(); } catch (e) { }
+    try { cwApplyToPos(); } catch (e) { }
     /* 🧾 بناء 294: كل ما بيانات تنزل أو الشاشة تتعاد ترميمها (`renderSalesLookups` بتتنادى
        من `refreshAfterPull` ومن فتح الشاشة)، لو رقم الفاتورة اللي في الخانة بقى مشغول
        يتبدّل بأقرب رقم فاضي — وإلا المندوب يفضل محبوس في «مستخدم بالفعل». */
@@ -23469,6 +23601,7 @@ id: nextVoucherId(),
     return DATA.clientSett().then(function (p) {
       const st = p && p.org && p.org.settings;
       nbApplyCfg(st && st.numBlocks ? st.numBlocks : null);
+      try { cwLoad(st); } catch (e) { }
       return true;
     }).catch(function () { return false; });
   }
@@ -29732,6 +29865,7 @@ id: nextVoucherId(),
     $("#btnPosSave").addEventListener("click", uiClickOnce(savePosInvoice, 1200));
     $("#txtPosDiscount").addEventListener("input", posRecalc);
     $("#cmbPosWarehouse").addEventListener("change", () => {
+      try { cwOnChange(); } catch (e) { }
       const firstProd = products.find((p) => p.id === (posItems[0] && posItems[0].productId));
       posUpdateBadge(firstProd || null);
     });
