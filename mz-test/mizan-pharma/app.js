@@ -11177,7 +11177,18 @@ function saveSettings() {
     CW_CFG = (st && st.cashierWh && typeof st.cashierWh === "object" && st.cashierWh.map) ? st.cashierWh : null;
     try { cwApplyToPos(); } catch (e) { }
   }
+  let CW_FETCHED = "", CW_FETCHED_AT = 0;
+  function cwEnsure() {
+    try {
+      const org = nbOrgId();
+      if (!org || !(A.online && window.DATA && DATA.clientSett)) return;
+      if (CW_FETCHED === org && Date.now() - CW_FETCHED_AT < 300000) return;
+      CW_FETCHED = org; CW_FETCHED_AT = Date.now();
+      DATA.clientSett().then(function (p) { cwLoad(p && p.org && p.org.settings); }).catch(function () { CW_FETCHED = ""; });
+    } catch (e) { }
+  }
   function cwApplyToPos() {
+    cwEnsure();
     const sel = document.getElementById("cmbPosWarehouse");
     if (!sel) return;
     const r = cwResolve();
