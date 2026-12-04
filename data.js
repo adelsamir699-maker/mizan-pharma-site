@@ -1092,7 +1092,8 @@ function changeMyPassword(oldPass, newPass) {
    });
    }
    // كلمة المرور الحالية اختيارية: يمرّر null فيتخطّى التحقق.
-   // كلمة المرور الجديدة تُحفظ في mizan_pw_store ليقرأها المالك العام.
+   // كلمة المرور الجديدة بتتحفظ في نظام المصادقة (Auth) — مش نص صريح في قاعدة البيانات.
+   // جدول mizan_pw_store بيسجّل وقت آخر تغيير بس (user_id, updated_at) ومفيش فيه عمود كلمة مرور.
    // صاحب الشركة يغيّر كلمة مرور حساب من حسابات شركته فقط
    function orgResetMemberPassword(userId, newPass) {
    return sb.rpc("mizan_org_reset_member_password", { p_user_id: userId, p_new_password: newPass }).then(function (r) {
