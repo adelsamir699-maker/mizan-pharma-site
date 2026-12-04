@@ -13854,6 +13854,7 @@ function saveSettings() {
         '<td style="text-align:right">' + esc(it.nameAr) + returnedBadge(false, inv.id, it) + '</td>' +
         '<td>' + esc(lineUnitText(it)) + '</td>' +
         '<td>' + esc(Number(it.qty).toLocaleString("en-US")) + '</td>' +
+        '<td>' + (Number(it.bonusQty) > 0 ? esc(Number(it.bonusQty).toLocaleString("en-US")) : '-') + '</td>' +
         '<td>' + fmt(it.price) + '</td>' +
         '<td>' + fmt(it.discount) + '</td>' +
         (hasTax ? ('<td>' + fmt(it.tax) + '</td>') : '') +
