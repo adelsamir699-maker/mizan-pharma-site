@@ -27244,6 +27244,9 @@ id: nextVoucherId(),
       const bcb = document.getElementById("btnClientBackup");
       if (bcb) bcb.hidden = !isCompanyOwnerAcct();
     } catch (e) { }
+    /* 🧱 بناء 56: تعبئة اختيار التذكير + تاريخ آخر نسخة + إظهار/إخفاء الشريط */
+    try { fillBackupReminderUi(); } catch (e) { }
+    try { loadBackupReminderState(); } catch (e) { }
     const p = settPayload(prefix);
     const org = (p && p.org) || {};
     // 🛡 بناء 25 (بند #21): حمولة السحابة الناقصة/الفشل ما تفرّغش بيانات المنشأة.
@@ -27363,6 +27366,19 @@ id: nextVoucherId(),
       try { settings.postSaveBar = org.invoice_fields.post_save_bar; } catch (e) { }
     } else if (prevPostSaveBar !== undefined) {
       org.invoice_fields.post_save_bar = prevPostSaveBar;
+    }
+    // 🧱 بناء 56: اختيار تذكير النسخة الاحتياطية (off / daily / weekly / monthly)
+    const prevBkpPeriod = (org.invoice_fields && typeof org.invoice_fields === "object")
+      ? org.invoice_fields.backup_period : undefined;
+    const bkpSelRaw = v("csetBackupPeriod");
+    if (bkpSelRaw !== null && ["off", "daily", "weekly", "monthly"].indexOf(bkpSelRaw) !== -1) {
+      org.invoice_fields.backup_period = bkpSelRaw;
+      try { settings.backupPeriod = bkpSelRaw; } catch (e) { }
+    } else if (prevBkpPeriod !== undefined) {
+      org.invoice_fields.backup_period = prevBkpPeriod;
+    }
+    if (org.invoice_fields.backup_last === undefined && backupLastNow()) {
+      org.invoice_fields.backup_last = backupLastNow();
     }
     // 🆕 بناء 180: «تعديل سعر الصنف وقت فاتورة البيع؟» (يبقى خام: normalizeInvFields ما بيعرفوش)
     const peSelRaw = v("setPriceEdit");
@@ -28035,6 +28051,119 @@ id: nextVoucherId(),
     });
   }
 
+  // ================== بناء 353: تذكير النسخة الاحتياطية (اختيار المالك) ==================
+  /* حالة التذكير محفوظة في organizations.invoice_fields — وصف المؤسسة اللي في الذاكرة
+     (DATA.org) مش بيحمل invoice_fields خالص، فبنقرا الصف مرة واحدة ونحتفظ بالنتيجة هنا. */
+  var bkpState = null;
+  function loadBackupReminderState() {
+    try {
+      var c = (DATA && DATA.client) ? DATA.client() : null;
+      var org = (DATA && DATA.orgId) ? DATA.orgId() : null;
+      if (!c || !org) return Promise.resolve(null);
+      return Promise.resolve(c.from("organizations").select("invoice_fields").eq("id", org).limit(1))
+        .then(function (r) {
+          if (r && !r.error && r.data && r.data[0] && r.data[0].invoice_fields) bkpState = r.data[0].invoice_fields;
+          try { fillBackupReminderUi(); } catch (e) { }
+          return bkpState;
+        }, function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
+  }
+  function backupPeriodNow() {
+    var p = bkpState ? bkpState.backup_period : null;
+    if (p === "off" || p === "daily" || p === "weekly" || p === "monthly") return p;
+    var o = null;
+    try { o = (DATA.org && DATA.org()) || null; } catch (e) { }
+    p = (o && o.invoice_fields) ? o.invoice_fields.backup_period : null;
+    if (p === "off" || p === "daily" || p === "weekly" || p === "monthly") return p;
+    try {
+      var cd = (typeof csetData !== "undefined" && csetData && csetData.org && csetData.org.invoice_fields) ? csetData.org.invoice_fields : null;
+      if (cd && (cd.backup_period === "off" || cd.backup_period === "daily" || cd.backup_period === "weekly" || cd.backup_period === "monthly")) return cd.backup_period;
+    } catch (e) { }
+    try { if (settings && settings.backupPeriod) return String(settings.backupPeriod); } catch (e) { }
+    return "weekly";
+  }
+  function backupLastNow() {
+    var d = bkpState ? bkpState.backup_last : null;
+    if (!d) {
+      var o = null;
+      try { o = (DATA.org && DATA.org()) || null; } catch (e) { }
+      if (o && o.invoice_fields) d = o.invoice_fields.backup_last;
+    }
+    if (!d) {
+      try {
+        var cd = (typeof csetData !== "undefined" && csetData && csetData.org && csetData.org.invoice_fields) ? csetData.org.invoice_fields : null;
+        if (cd) d = cd.backup_last;
+      } catch (e) { }
+    }
+    if (!d) { try { d = (settings && settings.backupLast) || null; } catch (e) { } }
+    return d ? String(d).slice(0, 10) : "";
+  }
+  function backupDaysSince(iso) {
+    if (!iso) return null;
+    var p = String(iso).slice(0, 10).split("-");
+    if (p.length !== 3) return null;
+    var then = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    var now = new Date(); now.setHours(0, 0, 0, 0);
+    var n = Math.round((now - then) / 86400000);
+    return isNaN(n) ? null : n;
+  }
+  function backupReminderDue() {
+    try { if (!isCompanyOwnerAcct()) return false; } catch (e) { return false; }
+    var per = backupPeriodNow();
+    if (per === "off") return false;
+    var days = { daily: 1, weekly: 7, monthly: 30 }[per] || 7;
+    var since = backupDaysSince(backupLastNow());
+    if (since === null) return true;
+    return since >= days;
+  }
+  function renderBackupReminder() {
+    var bar = document.getElementById("backupReminderBar");
+    if (!bar) return;
+    var due = backupReminderDue();
+    bar.hidden = !due;
+    if (!due) return;
+    var txt = document.getElementById("backupReminderTxt");
+    var last = backupLastNow();
+    var since = backupDaysSince(last);
+    if (txt) {
+      txt.textContent = last
+        ? "💾 آخر نسخة احتياطية من بيانات شركتك كانت بتاريخ " + last + " (منذ " + since + " يوم). تحب تنزّل نسخة جديدة؟"
+        : "💾 لم تأخذ نسخة احتياطية من بيانات شركتك بعد. تحب تنزّل نسخة الآن؟";
+    }
+  }
+  function fillBackupReminderUi() {
+    var sel = document.getElementById("csetBackupPeriod");
+    if (sel) sel.value = backupPeriodNow();
+    var lastEl = document.getElementById("csetBackupLast");
+    if (lastEl) lastEl.textContent = "آخر نسخة احتياطية: " + (backupLastNow() || "لا توجد بعد");
+    renderBackupReminder();
+  }
+  function stampBackupTaken() {
+    var iso = todayISO();
+    try { settings.backupLast = iso; } catch (e) { }
+    try {
+      var o = Object.assign({}, (DATA.org && DATA.org()) || {});
+      /* ⚠️ الدمج لازم يحافظ على باقي مفاتيح invoice_fields (اسم/عنوان/هاتف/رقم ضريبي/شريط ما بعد الحفظ).
+         صف المؤسسة ممكن ما يكونش محمّل في الذاكرة ⇒ ندمج كمان مع المرآة المحلية قبل الكتابة. */
+      var base = {};
+      /* الأساس = اللي في صف المؤسسة نفسه (bkpState مقروء من السحابة) — يضمن إننا مش بنمسح
+         أي مفتاح تاني من invoice_fields لو النسخة المحلية فاضية. */
+      if (bkpState && typeof bkpState === "object") base = Object.assign(base, bkpState);
+      try { if (settings && settings.invFields && typeof settings.invFields === "object") base = Object.assign(base, settings.invFields); } catch (e) { }
+      if (o.invoice_fields && typeof o.invoice_fields === "object") base = Object.assign(base, o.invoice_fields);
+      o.invoice_fields = Object.assign({}, base, {
+        backup_last: iso, backup_period: backupPeriodNow()
+      });
+      bkpState = o.invoice_fields;
+      var safe = settSafePayload("c");
+      safe.payload.org = o;
+      if (A.online && DATA.saveClientSett) {
+        DATA.saveClientSett(safe.payload).catch(function () { });
+      }
+    } catch (e) { }
+    try { fillBackupReminderUi(); } catch (e) { renderBackupReminder(); }
+  }
+
   // ================== نسخة احتياطية واستعادة للعميل (شركته فقط) ==================
   function backupData() {
     if (A.online && DATA && DATA.clientExport) {
@@ -28052,6 +28181,7 @@ id: nextVoucherId(),
         setTimeout(() => URL.revokeObjectURL(a.href), 4000);
         addActivity("نسخ احتياطي", "تصدير نسخة احتياطية من بيانات مؤسستي");
         toast("تم تنزيل نسخة احتياطية من بيانات شركتك (JSON).", "success");
+        try { stampBackupTaken(); } catch (e) { }
       }).catch((e) => toast("خطأ: " + (e.message || e), "error"));
       return;
     }
@@ -29957,6 +30087,10 @@ id: nextVoucherId(),
       const br = document.getElementById("btnClientRestore");
       const fr = document.getElementById("fileClientRestore");
       if (bb) bb.addEventListener("click", backupData);
+      const rb = document.getElementById("backupReminderBtn");
+      if (rb) rb.addEventListener("click", backupData);
+      try { renderBackupReminder(); } catch (e) { }
+      try { loadBackupReminderState(); } catch (e) { }
       if (br && fr) {
         br.addEventListener("click", () => fr.click());
         fr.addEventListener("change", (e) => {
@@ -30539,6 +30673,7 @@ const pwEye = document.getElementById("btnShowPass");
         // التسمية بتيجي من roleLabel، والمصدر الموثوق = mizan_access لو الـ profile ناقص.
         var meRow = (p && p.role) ? p : ((DATA.accessInfo ? DATA.accessInfo() : null) || p);
         setUserInfo("👤 " + (p && p.full_name ? p.full_name : DATA.email()) + " | الصلاحية: " + roleLabel(meRow));
+        try { loadBackupReminderState(); } catch (e) { }
         setDbStatus("🟢 متصل بالسحابة");
         stage("جاري التحميل: فتح لوحة البيانات...");
         hideScreens();
