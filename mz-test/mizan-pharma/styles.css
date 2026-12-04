@@ -3219,3 +3219,7 @@ tr.jrn-reversed td { color: var(--text-secondary); text-decoration: line-through
   .pharma-print th, .pharma-print td { border: 1px solid #bbb; padding: 4px 6px; text-align: right; }
   .pharma-print .pharma-print-meta { margin-bottom: 10px; font-size: 11px; }
 }
+.post-save-bar{position:fixed;inset-inline:0;bottom:0;z-index:1200;display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;padding:10px 14px;background:#0f172a;border-top:2px solid #22c55e;box-shadow:0 -6px 18px rgba(0,0,0,.35)}
+.post-save-bar[hidden]{display:none}
+.post-save-msg{color:#e2e8f0;font-weight:700;margin-inline-end:6px}
+@media print{.post-save-bar{display:none!important}}

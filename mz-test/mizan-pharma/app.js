@@ -1148,7 +1148,7 @@
           return xn === trName || (x.account_no && tr.accountNo && norm(x.account_no) === norm(tr.accountNo)) || (xn && trName && (xn.includes(trName) || trName.includes(xn)));
         });
         if (item) {
-          item.balance = tr.balance;
+          item.balance = treasuryBalance(tr);
           // 🛡 بناء 119: الرصيد الافتتاحي كمان. كان الجاري بس هو اللي بيتمرّ، فسطر
           // «إعدادات مؤسستك» يفضل ماسك 50,000 و syncTreasuryFromSett (الضبط هو المرجع
           // للافتتاحي) كان بيرجع يكتبه فوق الرقم اللي المستخدم صيّره صفر — ده جذر
@@ -1339,10 +1339,12 @@
     reconcileTreasuryWithTxs();
     const moversReady = treasuryMoversReady();
     const ledgerReady = treasuryLedgerReady();
-    const primary = ledgerReady ? treasuryPrimaryByAccount() : {};
+    /* 🧱 بناء 358: مع مفتاح الخزائن الفرعية، رصيد الخزينة المحفوظ يفضل محسوب من
+       المستندات لأنه أساس التسوية الافتتاحية للحساب الفرعي. */
+    const primary = (ledgerReady && !treasurySubOn()) ? treasuryPrimaryByAccount() : {};
     treasury.forEach((tr) => {
       const tid = Number(tr.id);
-      if (ledgerReady) {
+      if (ledgerReady && !treasurySubOn()) {
         const a = accForTreasuryAcc(tr);
         if (a) {
           // أكتر من خزينة لنفس الحساب (بنك + إنستا) ⇒ الرصيد في صف واحد بس عشان ما يتعدّدش.
@@ -1413,6 +1415,14 @@
       }
       syncTreasuryItemToSett(tr);
     });
+    /* 🧱 بناء 360: بعد ما جداول الحركة تنزل ويُعاد حساب أرصدة الخزائن، ده أنسب
+       وقت لترحيل التسوية الافتتاحية للحسابات الفرعية. */
+    try {
+      if (!window.__taccBusy && treasurySubOn() && treasuryMoversReady()) {
+        window.__taccBusy = true;
+        try { initTreasurySubAccounts(); } finally { window.__taccBusy = false; }
+      }
+    } catch (e) { }
     return saveTreasury();
   }
 
@@ -4309,6 +4319,45 @@ function saveSettings() {
     } catch (e) { return AUTO_PRINT_SALE_DEFAULT; }
   }
 
+  /* ========== 🧱 بناء 350: شريط بعد الحفظ (طباعة / واتس / تم) ========== */
+  const POST_SAVE_BAR_DEFAULT = true;
+  let postSaveBarInv = null;
+  function postSaveBarOn() {
+    try {
+      const norm = (v) => (v === false || v === "false" || v === 0 || v === "0") ? false
+        : (v === true || v === "true" || v === 1 || v === "1") ? true : undefined;
+      let raw = orgSettValue("invoice_fields", null);
+      if (typeof raw === "string") { try { raw = JSON.parse(raw); } catch (e) { raw = null; } }
+      if (raw && typeof raw === "object") {
+        const v = norm(raw.post_save_bar);
+        if (v !== undefined) return v;
+      }
+      const sv = norm(settings && settings.postSaveBar);
+      if (sv !== undefined) return sv;
+      return POST_SAVE_BAR_DEFAULT;
+    } catch (e) { return POST_SAVE_BAR_DEFAULT; }
+  }
+  function hidePostSaveBar() {
+    postSaveBarInv = null;
+    const b = $("#postSaveBar");
+    if (b) b.hidden = true;
+  }
+  function showPostSaveBar(inv) {
+    const b = $("#postSaveBar");
+    if (!b || !inv) return;
+    postSaveBarInv = inv;
+    const m = $("#postSaveMsg");
+    if (m) m.textContent = "🧾 تم حفظ الفاتورة " + (inv.invoiceNumber || "") + " — " + fmt(inv.grandTotal != null ? inv.grandTotal : 0) + " ج.م";
+    if (!b.dataset.bound) {
+      b.dataset.bound = "1";
+      const bp = $("#btnPostSavePrint"), bw = $("#btnPostSaveWa"), bd = $("#btnPostSaveDone");
+      if (bp) bp.addEventListener("click", () => { try { if (postSaveBarInv) printInvoice(postSaveBarInv); } catch (e) { toast("⚠️ الطباعة فشلت — تقدر تطبعها من «استعلام الفواتير».", "warning"); } });
+      if (bw) bw.addEventListener("click", () => { try { if (postSaveBarInv) shareInvoicePdf(postSaveBarInv); } catch (e) { toast("⚠️ مشاركة الواتس فشلت — تقدر تشاركها من «استعلام الفواتير».", "warning"); } });
+      if (bd) bd.addEventListener("click", () => { hidePostSaveBar(); try { flashCenter("✅ تمام"); } catch (e) { } });
+    }
+    b.hidden = false;
+  }
+
   /* ========== 🆕 بناء 180: «تعديل سعر الصنف وقت فاتورة البيع» ==========
      اختيار صاحب الشركة في «إعدادات مؤسستك»، بيتخزّن خامًًا جوّه نفس الحقل jsonb
      organizations.invoice_fields (مفتاح price_edit) — بلا أي ترقية SQL. والاختيار
@@ -6117,10 +6166,10 @@ function saveSettings() {
     const purToday = purchases.filter((p) => isToday(p.invoiceDate)).reduce((m, p) => m + (p.grandTotal || 0), 0) - retPurToday;
     const expToday = vouchers.filter((v) => v.type === "out" && isToday(v.date) && !isMoveVoucher(v)).reduce((m, v) => m + (v.amount || 0), 0);
     const revToday = vouchers.filter((v) => v.type === "in" && isToday(v.date) && !isMoveVoucher(v)).reduce((m, v) => m + (v.amount || 0), 0);
-    const treTotal = treasury.reduce((m, t) => m + (t.balance || 0), 0);
+    const treTotal = treasury.reduce((m, t) => m + (treasuryBalance(t) || 0), 0);
     // 🧾 بناء 190 (طلب المالك 19/10): تفصيل أرصدة الأموال — النقدية لوحدها بغض النظر عن
     // المحافظ/إنستا باي، وكل واحد رصيد مستقل، والشيكات (لسه تحت التحصيل) سطر لوحده.
-    const kSum = (ty) => Math.round(treasury.filter((t) => t.type === ty).reduce((m, t) => m + (Number(t.balance) || 0), 0) * 100) / 100;
+    const kSum = (ty) => Math.round(treasury.filter((t) => t.type === ty).reduce((m, t) => m + (Number(treasuryBalance(t)) || 0), 0) * 100) / 100;
     const kCash = kSum("cash"), kBank = kSum("bank"), kWallet = kSum("wallet"), kInsta = kSum("instapay");
     const kChecks = Math.round((Array.isArray(checks) ? checks : [])
       .filter((c) => c && c.status === "pending" && c.direction !== "out")
@@ -11027,7 +11076,7 @@ function saveSettings() {
       if (!cur) return;
       if (!invoiceNoTaken("sale", cur, 0)) return;
       const d = document.getElementById("dtpDate");
-      invNextFreeNumber("sale", (d && d.value) || todayISO(), "txtInvoiceNo");
+      invNextFreeNumber("sale", todayISO(), "txtInvoiceNo");
     } catch (e) { }
   }
 
@@ -12631,6 +12680,8 @@ function saveSettings() {
       else toast("العميل مش موجود في قائمة العملاء — اكتب اسمه أو اختره من القائمة.", "warning");
       return;
     }
+    const _whSelEl = $("#cmbPosWarehouse");
+    if (_whSelEl && !_whSelEl.value && _whSelEl.options.length) _whSelEl.value = _whSelEl.options[0].value;
     const warehouse = $("#cmbPosWarehouse").value;
     if (!warehouse) {
       toast("يرجى اختيار المستودع.", "warning");
@@ -12680,7 +12731,7 @@ function saveSettings() {
        وعلى تاريخ الفاتورة نفسها — أقرب رقم فاضي فعلاً، وبيتكتب في الخانة. (كان بيقرأ
        `$("#txtInvoiceNo").value` أولًا، والخانة بتتعبّى مرة واحدة أول ما الشاشة تتفتح ⇒
        على الموبايل رقم قديم يتكرر والرفض يعيد نفسه كل ضغطة.) */
-    const _no294 = invNextFreeNumber("sale", invDate, "txtInvoiceNo");
+    const _no294 = invNextFreeNumber("sale", todayISO(), "txtInvoiceNo");
     const invNo = _no294.no;
     if (_no294.takenBefore > 0) posNoAutoFixedMsg(invNo);
     // 🧱 بناء 257 (بند #9): الفحص **قبل أي أثر** (مخزون/خزينة/قيد) — رقم مستخدم = رفض برسالة
@@ -12845,7 +12896,10 @@ function saveSettings() {
     /* 🧱 بناء 257 (بند #9): فشل الطباعة كان بيوقف `posNewInvoice()` ⇒ النموذج يفضل بنفس الرقم
        المحفوظ وضغطة تانية تحفظ نسخة تانية. الطباعة آخر خطوة وما ينفعش تمنع التصفير. */
     try {
-      if (autoPrintSaleInvoice()) printInvoice(invoice);
+      if (postSaveBarOn()) {
+        showPostSaveBar(invoice);
+        flashCenter("🧾 تم حفظ الفاتورة " + invoice.invoiceNumber + " بنجاح");
+      } else if (autoPrintSaleInvoice()) printInvoice(invoice);
       else flashCenter("🧾 تم حفظ الفاتورة " + invoice.invoiceNumber + " بنجاح");
     } catch (e) {
       console.error("printInvoice:", e);
@@ -16692,7 +16746,7 @@ id: nextVoucherId(),
           '<td>' + esc(t.name) + '</td>' +
           '<td>' + typeName + '</td>' +
           '<td>' + esc(t.accountNo || (t.type === "bank" ? "—" : t.type === "wallet" ? (t.phone || "—") : "—")) + '</td>' +
-          '<td class="' + (t.balance > 0 ? "balance-debit" : "balance-credit") + '">' + fmt(t.balance) + ' ج.م</td>' +
+          '<td class="' + (treasuryBalance(t) > 0 ? "balance-debit" : "balance-credit") + '">' + fmt(treasuryBalance(t)) + ' ج.م</td>' +
           amtTd(tTotals.in, "in") +
           amtTd(tTotals.out, "out") +
           '<td class="cell-actions"><button class="btn small blue" type="button" data-act="edit">✏️</button></td>';
@@ -19793,6 +19847,8 @@ id: nextVoucherId(),
       wh.innerHTML = "";
       warehouseList().forEach((w) => { const o = document.createElement("option"); o.value = w; o.textContent = w; wh.appendChild(o); });
       wh.value = vanMainWh();
+      /* D4b: لو «المخزن الرئيسي» مش في القايمة تفضل فاضية والتحميل يترفض بصمت. اختار الأول بدل الفراغ. */
+      if (!wh.value && wh.options.length) wh.value = wh.options[0].value;
       const s = $("#vanLoadSearch"); if (s) s.value = "";
       vanLoadDraft = [];                    // 🧱 بناء 267: كل فتحة تبدأ نضيفة
       renderVanLoadAll();
@@ -20610,6 +20666,15 @@ id: nextVoucherId(),
     wh.innerHTML = "";
     warehouseList().forEach((w) => { const o = document.createElement("option"); o.value = w; o.textContent = w; wh.appendChild(o); });
     wh.value = trip.loadWarehouse || vanMainWh();
+    /* D4: لو مخزن التحميل مش في القايمة (المندوب شايف عربيته بس) كانت القايمة تفضل فاضية والتصفية تترفض بصمت. */
+    if (!wh.value && wh.options.length) wh.value = wh.options[0].value;
+    try {
+      const lb = document.querySelector('label[for="vanSettleWh"]');
+      if (lb) {
+        const isCar = wh.value && vanCarNames().indexOf(wh.value) >= 0;
+        lb.textContent = isCar ? "باقي البضاعة هيفضل في العربية (مش بيرجع للمخزن)" : "باقي البضاعة يرجع إلى";
+      }
+    } catch (e) { }
     const tsel = $("#vanSettleTreasury");
     tsel.innerHTML = "";
     (treasury || []).forEach((t) => { if (t && t.type === "cash") { const o = document.createElement("option"); o.value = String(t.id); o.textContent = t.name; tsel.appendChild(o); } });
@@ -22149,6 +22214,16 @@ id: nextVoucherId(),
   // الاحتياطي كان ميت ⇒ الدالة بترجع null ⇒ invoiceJrnPlan يرد {error:"cash"} ⇒ **الترحيل بيتلغى**.
   // الإصلاح: الكود بالحرف ⇒ نسخة الكود بلا نقاط ⇒ بالاسم (بلا شرط parentId)، وإلا لا يوجد حساب مطابق.
   function accForTreasuryAcc(t) {
+    // 🧱 بناء 355: مع مفتاح الخزائن الفرعية، الترحيل بيروح على الحساب الفرعي للخزينة
+    if (t && treasurySubOn()) {
+      try {
+        var sub = ensureTreasuryAcc(t);
+        if (sub) return sub;
+      } catch (e) { }
+    }
+    return treasuryParentAcc(t);
+  }
+  function accForTreasuryAccLegacy(t) {
     // 🧾 بناء 190: «إنستا باي» بترحّل على حساب البنوك (1.1.2) — رصيدها المنفصل في اللوحة
     // محسوب من نوع الخزينة نفسه، فالمركز المالي/الدليل يفضلوا بسيطين.
     const byCode = { cash: "1.1.1", bank: "1.1.2", instapay: "1.1.2", wallet: "1.1.3" };
@@ -22166,6 +22241,125 @@ id: nextVoucherId(),
     return accounts.find((x) => x && x.isActive && String(x.code || "") === "111") || null;
   }
 
+  /* 🧱 بناء 355 (اختيار Adel A): كل خزينة ليها حساب فرعي تحت حساب نوعها،
+     والترحيل والرصيد بيقروا من الدليل. مقفولة بمفتاح المؤسسة `treasury_subacc`
+     لحد ما يتوافق على ترحيل المؤسسات القديمة — من غير المفتاح السلوك زي ما هو بالحرف. */
+  function treasuryParentAcc(t) {
+    const byCode = { cash: "1.1.1", bank: "1.1.2", instapay: "1.1.2", wallet: "1.1.3" };
+    const byName = { cash: "صناديق", bank: "البنوك", instapay: "البنوك", wallet: "المحافظ" };
+    const key = t && byCode[t.type] ? t.type : "cash";
+    let a = accounts.find((x) => String(x.code) === byCode[key] && x.isActive);
+    if (a) return a;
+    const bare = byCode[key].replace(/\./g, "");
+    a = accounts.find((x) => x && x.isActive && String(x.code || "").replace(/\./g, "") === bare);
+    if (a) return a;
+    a = accounts.find((x) => x.type === "asset" && x.isActive && (x.nameAr || "").includes(byName[key]));
+    if (a) return a;
+    a = accounts.find((x) => String(x.code) === "1.1.1" && x.isActive);
+    if (a) return a;
+    return accounts.find((x) => x && x.isActive && String(x.code || "") === "111") || null;
+  }
+  function treasurySubOn() {
+    try {
+      var pick = [
+        (typeof bkpState !== "undefined" && bkpState && typeof bkpState === "object") ? bkpState : null,
+        (typeof csetData !== "undefined" && csetData && csetData.org && csetData.org.invoice_fields) ? csetData.org.invoice_fields : null,
+        (typeof INV_ROW_CACHE !== "undefined" && INV_ROW_CACHE && typeof INV_ROW_CACHE === "object") ? INV_ROW_CACHE : null,
+        (typeof settings !== "undefined" && settings && settings.invFields) ? settings.invFields : null
+      ];
+      for (var i = 0; i < pick.length; i++) {
+        var o = pick[i];
+        if (o && o.treasury_subacc !== undefined && o.treasury_subacc !== null) {
+          var v = o.treasury_subacc;
+          return v === true || v === "true" || v === 1 || v === "1";
+        }
+      }
+    } catch (e) { }
+    return false;
+  }
+  function ensureTreasuryAcc(t) {
+    var parent = treasuryParentAcc(t);
+    if (!parent) return null;
+    var code = String(parent.code) + "." + String(t.id);
+    var a = accounts.find(function (x) { return x && String(x.code) === code; });
+    if (a) return a.isActive === false ? parent : a;
+    a = {
+      id: nextAccountId(), code: code, nameAr: String(t.name || "خزينة"),
+      type: "asset", parentId: parent.id, openingBalance: 0, isActive: true
+    };
+    accounts.push(a);
+    try { saveAccounts(); } catch (e) { }
+    return a;
+  }
+  function treasuryBalance(t) {
+    if (!t) return 0;
+    if (treasurySubOn()) {
+      try {
+        var carried = (journalEntries || []).some(function (j) {
+          return j && String(j.refId || "") === "TACC:" + t.id;
+        });
+        if (carried) {
+          var a = ensureTreasuryAcc(t);
+          if (a) return round2(accountCurrent(a));
+        }
+      } catch (e) { }
+    }
+    return round2(Number(t.balance) || 0);
+  }
+  function carryTreasuryToSub(t) {
+    if (!t || !treasurySubOn()) return null;
+    var sub = ensureTreasuryAcc(t), parent = treasuryParentAcc(t);
+    if (!sub || !parent || Number(sub.id) === Number(parent.id)) return null;
+    try { if (typeof treasuryMoversReady === "function" && !treasuryMoversReady()) return null; } catch (e) { }
+    var sibs = (treasury || []).filter(function (x) {
+      if (!x) return false;
+      var p2 = null;
+      try { p2 = treasuryParentAcc(x); } catch (e) { p2 = null; }
+      return p2 && Number(p2.id) === Number(parent.id);
+    });
+    if (!sibs.length) return null;
+    var done = (journalEntries || []).some(function (j) {
+      return j && String(j.refId || "").indexOf("TACC:") === 0 &&
+        sibs.some(function (x) { return String(j.refId) === "TACC:" + x.id; });
+    });
+    if (done) return null;
+    var pool = round2(accountCurrent(parent));
+    if (!pool) return null;
+    var weights = sibs.map(function (x) { return round2(Number(x.balance) || 0); });
+    var totalW = round2(weights.reduce(function (a, b) { return a + b; }, 0));
+    var shares = sibs.map(function (x, i) {
+      if (!totalW) return i === 0 ? pool : 0;
+      return round2(pool * weights[i] / totalW);
+    });
+    var diff = round2(pool - shares.reduce(function (a, b) { return a + b; }, 0));
+    if (diff) shares[shares.length - 1] = round2(shares[shares.length - 1] + diff);
+    var made = [];
+    sibs.forEach(function (x, i) {
+      var amt = shares[i];
+      if (!amt) return;
+      var s2 = ensureTreasuryAcc(x);
+      if (!s2 || Number(s2.id) === Number(parent.id)) return;
+      var lines = amt > 0
+        ? [{ accountId: Number(s2.id), debit: amt, credit: 0 }, { accountId: Number(parent.id), debit: 0, credit: amt }]
+        : [{ accountId: Number(s2.id), debit: 0, credit: -amt }, { accountId: Number(parent.id), debit: -amt, credit: 0 }];
+      var j = {
+        id: nextJournalId(), number: jrnNo(), date: todayISO(),
+        desc: "تسوية افتتاحية — " + (x.name || "خزينة") + " — " + fmt(Math.abs(amt)) + " ج.م",
+        ref: "تسوية خزينة", refType: "تسوية خزينة", refId: "TACC:" + x.id, lines: lines
+      };
+      try { settleJrnLines(j.lines, 1); } catch (e) { }
+      journalEntries.push(j);
+      made.push(j);
+    });
+    if (made.length) { try { persistJournal(); saveAccounts(); } catch (e) { } }
+    return made.length ? made[0] : null;
+  }
+  function initTreasurySubAccounts() {
+    if (!treasurySubOn()) return 0;
+    var n = 0;
+    try { (treasury || []).forEach(function (t) { if (carryTreasuryToSub(t)) n++; }); } catch (e) { }
+    return n;
+  }
   // قائمة خزائن بملصق الرصيد، والنقدية أولًا (المفضل) ثم البنوك فالمحافظ
   function fillTreasurySelect(selId, labelMainCash) {
     const el = $(selId);
@@ -27181,9 +27375,35 @@ id: nextVoucherId(),
   function settFieldEl(prefix, name) {
     return document.getElementById(prefix + name) || document.getElementById(name);
   }
+  /* 🧱 بناء 354: هل شاشة الإعدادات اتعمرت من صف المؤسسة؟ صناديق «على الفاتورة» ما تتحسبش
+     إلا بعد التعبئة، وإلا حفظ الإعدادات يقلبها false من غير ما المستخدم يشوفها. */
+  const INV_BOXES_FILLED = {};
+  /* بناء 354d: آخر نسخة كاملة من organizations.invoice_fields مقروءة من السحابة.
+     سببها: حمولة mizan_client_sett مش مضمون إنها ترجّع invoice_fields، والحفظ بيستبدل
+     العمود بالكامل ⇒ لو بنينا الكائن من صناديق مش معمّرة بنمسح المفاتيح. */
+  let INV_ROW_CACHE = null;
+  function invRowMerge(obj) {
+    const out = {};
+    if (INV_ROW_CACHE && typeof INV_ROW_CACHE === "object") Object.assign(out, INV_ROW_CACHE);
+    if (obj && typeof obj === "object") Object.assign(out, obj);
+    return out;
+  }
+  function invRowHasPrintKeys(o) {
+    return !!(o && typeof o === "object" && ["name", "address", "phone", "tax_number"].some(function (k) {
+      return Object.prototype.hasOwnProperty.call(o, k);
+    }));
+  }
 
   // تعبئة حقول بيانات المنشأة / الضريبة من كائن org (سحابة)
   function settFillOrgFields(prefix) {
+    /* 🧱 بناء 55: زر «نسخة احتياطية من بيانات شركتي» لصاحب الشركة فقط. */
+    try {
+      const bcb = document.getElementById("btnClientBackup");
+      if (bcb) bcb.hidden = !isCompanyOwnerAcct();
+    } catch (e) { }
+    /* 🧱 بناء 56: تعبئة اختيار التذكير + تاريخ آخر نسخة + إظهار/إخفاء الشريط */
+    try { fillBackupReminderUi(); } catch (e) { }
+    try { loadBackupReminderState(); } catch (e) { }
     const p = settPayload(prefix);
     const org = (p && p.org) || {};
     // 🛡 بناء 25 (بند #21): حمولة السحابة الناقصة/الفشل ما تفرّغش بيانات المنشأة.
@@ -27236,12 +27456,18 @@ id: nextVoucherId(),
     g("setPaper", src.paper_size || "A4");
     g("setWarranty", src.warranty_terms || "");
     // صناديق «على الفاتورة» (ترحيل ٣٣)
-    const f = normalizeInvFields(src.invoice_fields);
+    /* 354d: نعبّي من صف المؤسسة الكامل (حمولة السحابة + النسخة المقروءة من العمود نفسه) */
+    const rowInv = invRowMerge(src.invoice_fields);
+    const f = normalizeInvFields(rowInv);
     [["setInvName", "name"], ["setInvPhone", "phone"], ["setInvAddress", "address"], ["setInvVat", "tax_number"]]
       .forEach(([id, k]) => { const el = settFieldEl(prefix, id); if (el) el.checked = !!f[k]; });
+    /* الشاشة تتحسب «معمّرة من الصف» بس لو الصف فعلاً فيه مفاتيح الطباعة */
+    INV_BOXES_FILLED[prefix] = invRowHasPrintKeys(rowInv);
     // 🆕 T3: اختيار «اطبع فاتورة المبيعات أوتوماتيك؟» (القيمة الخام جوه invoice_fields)
     const apEl = settFieldEl(prefix, "setAutoPrintSale");
     if (apEl) apEl.value = autoPrintSaleInvoice() ? "1" : "0";
+    const psEl = settFieldEl(prefix, "setPostSaveBar");
+    if (psEl) psEl.value = postSaveBarOn() ? "1" : "0";
     // 🆕 بناء 180: «تعديل سعر الصنف وقت فاتورة البيع؟» (القيمة الخام جوه invoice_fields كمان)
     const peEl = settFieldEl(prefix, "setPriceEdit");
     if (peEl) peEl.value = priceEditAllowed() ? "1" : "0";
@@ -27280,23 +27506,54 @@ id: nextVoucherId(),
     // 🆕 بناء 180: نفس الحماية لاختيار «تعديل سعر الصنف وقت فاتورة البيع»
     const prevPriceEdit = (org.invoice_fields && typeof org.invoice_fields === "object")
       ? org.invoice_fields.price_edit : undefined;
-    org.invoice_fields = {
-      name: chk("setInvName"),
-      address: chk("setInvAddress"),
-      phone: chk("setInvPhone"),
-      tax_number: chk("setInvVat")
-    };
+    /* 🧱 بناء 354: حماية صناديق «على الفاتورة» — الحفظ ما يقلبش name/address/phone/tax_number
+       لـ false لمجرد إن الخانة مش محمّلة/مش ظاهرة. لو المفتاح مش موجود في صف المؤسسة أصلًا
+       ما نكتبهوش خالص (غيابه = الطباعة الافتراضية)، ونكتب true بس لو المستخدم فعّلها بنفسه. */
+    /* 354d: الأساس = صف المؤسسة الكامل؛ نغيّر مفتاح بس لو الشاشة اتعمرت من الصف فعلاً
+       (وقتها اختيار المستخدم هو الحكم). غير كده الصف زي ما هو حرفيًا. */
+    const invPrev = invRowMerge(org.invoice_fields);
+    const invFilled = !!INV_BOXES_FILLED[prefix];
+    const invNext = Object.assign({}, invPrev);
+    [["name", "setInvName"], ["address", "setInvAddress"], ["phone", "setInvPhone"], ["tax_number", "setInvVat"]]
+      .forEach(function (pair) {
+        const k = pair[0], id = pair[1];
+        const el = settFieldEl(prefix, id);
+        if (invFilled && el) invNext[k] = (el.checked === true);
+        else if (!Object.prototype.hasOwnProperty.call(invPrev, k) && el && el.checked === true) invNext[k] = true;
+      });
+    org.invoice_fields = invNext;
     // 🆕 T3: «اطبع فاتورة المبيعات أوتوماتيك؟» (لو الخانة موجودة نحفظ اختيار صاحب الشركة)
     const autoSelRaw = v("setAutoPrintSale");
-    if (autoSelRaw !== null) {
+    if (invFilled && autoSelRaw !== null) {
       org.invoice_fields.auto_print_sale = (autoSelRaw === "1");
       try { settings.autoPrintSale = org.invoice_fields.auto_print_sale; } catch (e) {}
     } else if (prevAutoPrint !== undefined) {
       org.invoice_fields.auto_print_sale = prevAutoPrint;
     }
+    const prevPostSaveBar = (org.invoice_fields && typeof org.invoice_fields === "object") ? org.invoice_fields.post_save_bar : undefined;
+    const psSelRaw = v("setPostSaveBar");
+    if (invFilled && psSelRaw !== null) {
+      org.invoice_fields.post_save_bar = (psSelRaw === "1");
+      try { settings.postSaveBar = org.invoice_fields.post_save_bar; } catch (e) { }
+    } else if (prevPostSaveBar !== undefined) {
+      org.invoice_fields.post_save_bar = prevPostSaveBar;
+    }
+    // 🧱 بناء 56: اختيار تذكير النسخة الاحتياطية (off / daily / weekly / monthly)
+    const prevBkpPeriod = (org.invoice_fields && typeof org.invoice_fields === "object")
+      ? org.invoice_fields.backup_period : undefined;
+    const bkpSelRaw = v("csetBackupPeriod");
+    if (invFilled && bkpSelRaw !== null && ["off", "daily", "weekly", "monthly"].indexOf(bkpSelRaw) !== -1) {
+      org.invoice_fields.backup_period = bkpSelRaw;
+      try { settings.backupPeriod = bkpSelRaw; } catch (e) { }
+    } else if (prevBkpPeriod !== undefined) {
+      org.invoice_fields.backup_period = prevBkpPeriod;
+    }
+    if (org.invoice_fields.backup_last === undefined && backupLastNow()) {
+      org.invoice_fields.backup_last = backupLastNow();
+    }
     // 🆕 بناء 180: «تعديل سعر الصنف وقت فاتورة البيع؟» (يبقى خام: normalizeInvFields ما بيعرفوش)
     const peSelRaw = v("setPriceEdit");
-    if (peSelRaw !== null) {
+    if (invFilled && peSelRaw !== null) {
       org.invoice_fields.price_edit = (peSelRaw === "1");
       try { settings.priceEdit = org.invoice_fields.price_edit; } catch (e) {}
     } else if (prevPriceEdit !== undefined) {
@@ -27323,6 +27580,10 @@ id: nextVoucherId(),
       settings.autoPrintSale = !(ap === false || ap === "false" || ap === 0 || ap === "0");
     }
     // 🆕 بناء 180: مرآة محلية لاختيار «تعديل سعر الصنف وقت فاتورة البيع؟»
+    if (org.invoice_fields && org.invoice_fields.post_save_bar !== undefined) {
+      const pb = org.invoice_fields.post_save_bar;
+      settings.postSaveBar = !(pb === false || pb === "false" || pb === 0 || pb === "0");
+    }
     if (org.invoice_fields && org.invoice_fields.price_edit !== undefined) {
       const pe = org.invoice_fields.price_edit;
       settings.priceEdit = (pe === true || pe === "true" || pe === 1 || pe === "1");
@@ -27699,6 +27960,7 @@ id: nextVoucherId(),
       return;
     }
     const doAfter = () => {
+      try { INV_ROW_CACHE = Object.assign({}, (payload.org.invoice_fields && typeof payload.org.invoice_fields === "object") ? payload.org.invoice_fields : {}); } catch (e) { }
       applyTaxSettings(payload.org.tax_enabled, payload.org.tax_rate, payload.org.tax_buy_enabled, payload.org.tax_rate_buy);
       mirrorOrgToSettings(payload.org);
       addActivity("إعدادات", "تعديل إعدادات المؤسسة");
@@ -27961,6 +28223,123 @@ id: nextVoucherId(),
     });
   }
 
+  // ================== بناء 353: تذكير النسخة الاحتياطية (اختيار المالك) ==================
+  /* حالة التذكير محفوظة في organizations.invoice_fields — وصف المؤسسة اللي في الذاكرة
+     (DATA.org) مش بيحمل invoice_fields خالص، فبنقرا الصف مرة واحدة ونحتفظ بالنتيجة هنا. */
+  var bkpState = null;
+  function loadBackupReminderState() {
+    try {
+      var c = (DATA && DATA.client) ? DATA.client() : null;
+      var org = (DATA && DATA.orgId) ? DATA.orgId() : null;
+      if (!c || !org) return Promise.resolve(null);
+      return Promise.resolve(c.from("organizations").select("invoice_fields").eq("id", org).limit(1))
+        .then(function (r) {
+          if (r && !r.error && r.data && r.data[0]) {
+            var invRow = (r.data[0].invoice_fields && typeof r.data[0].invoice_fields === "object") ? r.data[0].invoice_fields : null;
+            INV_ROW_CACHE = invRow || {};
+            if (invRow) bkpState = invRow;
+          }
+          try { fillBackupReminderUi(); } catch (e) { }
+          return bkpState;
+        }, function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
+  }
+  function backupPeriodNow() {
+    var p = bkpState ? bkpState.backup_period : null;
+    if (p === "off" || p === "daily" || p === "weekly" || p === "monthly") return p;
+    var o = null;
+    try { o = (DATA.org && DATA.org()) || null; } catch (e) { }
+    p = (o && o.invoice_fields) ? o.invoice_fields.backup_period : null;
+    if (p === "off" || p === "daily" || p === "weekly" || p === "monthly") return p;
+    try {
+      var cd = (typeof csetData !== "undefined" && csetData && csetData.org && csetData.org.invoice_fields) ? csetData.org.invoice_fields : null;
+      if (cd && (cd.backup_period === "off" || cd.backup_period === "daily" || cd.backup_period === "weekly" || cd.backup_period === "monthly")) return cd.backup_period;
+    } catch (e) { }
+    try { if (settings && settings.backupPeriod) return String(settings.backupPeriod); } catch (e) { }
+    return "weekly";
+  }
+  function backupLastNow() {
+    var d = bkpState ? bkpState.backup_last : null;
+    if (!d) {
+      var o = null;
+      try { o = (DATA.org && DATA.org()) || null; } catch (e) { }
+      if (o && o.invoice_fields) d = o.invoice_fields.backup_last;
+    }
+    if (!d) {
+      try {
+        var cd = (typeof csetData !== "undefined" && csetData && csetData.org && csetData.org.invoice_fields) ? csetData.org.invoice_fields : null;
+        if (cd) d = cd.backup_last;
+      } catch (e) { }
+    }
+    if (!d) { try { d = (settings && settings.backupLast) || null; } catch (e) { } }
+    return d ? String(d).slice(0, 10) : "";
+  }
+  function backupDaysSince(iso) {
+    if (!iso) return null;
+    var p = String(iso).slice(0, 10).split("-");
+    if (p.length !== 3) return null;
+    var then = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    var now = new Date(); now.setHours(0, 0, 0, 0);
+    var n = Math.round((now - then) / 86400000);
+    return isNaN(n) ? null : n;
+  }
+  function backupReminderDue() {
+    try { if (!isCompanyOwnerAcct()) return false; } catch (e) { return false; }
+    var per = backupPeriodNow();
+    if (per === "off") return false;
+    var days = { daily: 1, weekly: 7, monthly: 30 }[per] || 7;
+    var since = backupDaysSince(backupLastNow());
+    if (since === null) return true;
+    return since >= days;
+  }
+  function renderBackupReminder() {
+    var bar = document.getElementById("backupReminderBar");
+    if (!bar) return;
+    var due = backupReminderDue();
+    bar.hidden = !due;
+    if (!due) return;
+    var txt = document.getElementById("backupReminderTxt");
+    var last = backupLastNow();
+    var since = backupDaysSince(last);
+    if (txt) {
+      txt.textContent = last
+        ? "💾 آخر نسخة احتياطية من بيانات شركتك كانت بتاريخ " + last + " (منذ " + since + " يوم). تحب تنزّل نسخة جديدة؟"
+        : "💾 لم تأخذ نسخة احتياطية من بيانات شركتك بعد. تحب تنزّل نسخة الآن؟";
+    }
+  }
+  function fillBackupReminderUi() {
+    var sel = document.getElementById("csetBackupPeriod");
+    if (sel) sel.value = backupPeriodNow();
+    var lastEl = document.getElementById("csetBackupLast");
+    if (lastEl) lastEl.textContent = "آخر نسخة احتياطية: " + (backupLastNow() || "لا توجد بعد");
+    renderBackupReminder();
+  }
+  function stampBackupTaken() {
+    var iso = todayISO();
+    try { settings.backupLast = iso; } catch (e) { }
+    try {
+      var o = Object.assign({}, (DATA.org && DATA.org()) || {});
+      /* ⚠️ الدمج لازم يحافظ على باقي مفاتيح invoice_fields (اسم/عنوان/هاتف/رقم ضريبي/شريط ما بعد الحفظ).
+         صف المؤسسة ممكن ما يكونش محمّل في الذاكرة ⇒ ندمج كمان مع المرآة المحلية قبل الكتابة. */
+      var base = {};
+      /* الأساس = اللي في صف المؤسسة نفسه (bkpState مقروء من السحابة) — يضمن إننا مش بنمسح
+         أي مفتاح تاني من invoice_fields لو النسخة المحلية فاضية. */
+      if (bkpState && typeof bkpState === "object") base = Object.assign(base, bkpState);
+      try { if (settings && settings.invFields && typeof settings.invFields === "object") base = Object.assign(base, settings.invFields); } catch (e) { }
+      if (o.invoice_fields && typeof o.invoice_fields === "object") base = Object.assign(base, o.invoice_fields);
+      o.invoice_fields = Object.assign({}, base, {
+        backup_last: iso, backup_period: backupPeriodNow()
+      });
+      bkpState = o.invoice_fields;
+      var safe = settSafePayload("c");
+      safe.payload.org = o;
+      if (A.online && DATA.saveClientSett) {
+        DATA.saveClientSett(safe.payload).catch(function () { });
+      }
+    } catch (e) { }
+    try { fillBackupReminderUi(); } catch (e) { renderBackupReminder(); }
+  }
+
   // ================== نسخة احتياطية واستعادة للعميل (شركته فقط) ==================
   function backupData() {
     if (A.online && DATA && DATA.clientExport) {
@@ -27970,11 +28349,15 @@ id: nextVoucherId(),
         const blob = new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" });
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = "mizan-backup-" + todayISO() + ".json";
+        // بناء 55: اسم الملف = اسم الشركة + تاريخ التنزيل (مثال: CompanyName_2026-12-04.json)
+        const orgNm = (((pack.org && (pack.org.name || pack.org.org_name)) || (settings && settings.orgName) || "mizan") + "")
+          .replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim() || "mizan";
+        a.download = orgNm + "_" + todayISO() + ".json";
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 4000);
         addActivity("نسخ احتياطي", "تصدير نسخة احتياطية من بيانات مؤسستي");
         toast("تم تنزيل نسخة احتياطية من بيانات شركتك (JSON).", "success");
+        try { stampBackupTaken(); } catch (e) { }
       }).catch((e) => toast("خطأ: " + (e.message || e), "error"));
       return;
     }
@@ -29669,8 +30052,11 @@ id: nextVoucherId(),
        (الرقم بيحمل التاريخ وهو بصمة اليوم) — بشرط إن الرقم الحالي بنفس شكل النوع. */
     const dtpDateEl = $("#dtpDate");
     if (dtpDateEl) dtpDateEl.addEventListener("change", () => {
-      const p = invParseNew2($("#txtInvoiceNo").value) || invParseNew($("#txtInvoiceNo").value);
-      if (p && p.digit === "2") invNextFreeNumber("sale", $("#dtpDate").value || todayISO(), "txtInvoiceNo");
+      try {
+        const d = String(dtpDateEl.value || "");
+        if (!d) { dtpDateEl.value = todayISO(); return; }
+        toast("📅 تاريخ الفاتورة: " + d + " — رقم الفاتورة زي ما هو (" + $("#txtInvoiceNo").value + ").", "info");
+      } catch (e) { }
     });
     const dtpPDateEl = $("#dtpPDate");
     if (dtpPDateEl) dtpPDateEl.addEventListener("change", () => {
@@ -29877,6 +30263,10 @@ id: nextVoucherId(),
       const br = document.getElementById("btnClientRestore");
       const fr = document.getElementById("fileClientRestore");
       if (bb) bb.addEventListener("click", backupData);
+      const rb = document.getElementById("backupReminderBtn");
+      if (rb) rb.addEventListener("click", backupData);
+      try { renderBackupReminder(); } catch (e) { }
+      try { loadBackupReminderState(); } catch (e) { }
       if (br && fr) {
         br.addEventListener("click", () => fr.click());
         fr.addEventListener("change", (e) => {
@@ -30459,6 +30849,7 @@ const pwEye = document.getElementById("btnShowPass");
         // التسمية بتيجي من roleLabel، والمصدر الموثوق = mizan_access لو الـ profile ناقص.
         var meRow = (p && p.role) ? p : ((DATA.accessInfo ? DATA.accessInfo() : null) || p);
         setUserInfo("👤 " + (p && p.full_name ? p.full_name : DATA.email()) + " | الصلاحية: " + roleLabel(meRow));
+        try { loadBackupReminderState(); } catch (e) { }
         setDbStatus("🟢 متصل بالسحابة");
         stage("جاري التحميل: فتح لوحة البيانات...");
         hideScreens();

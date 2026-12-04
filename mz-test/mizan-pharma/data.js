@@ -1166,10 +1166,16 @@ function changeMyPassword(oldPass, newPass) {
   }
   // نسخة احتياطية للعميل: بيانات شركته فقط (كل الجداول)
   function clientExport() {
-    return sb.rpc("mizan_client_export").then(function (r) {
-      if (r.error) throw r.error;
-      return r.data || null;
-    });
+    /* بناء 55: دالة السحابة `mizan_client_export` أولًا (طلب واحد) — ولو مش موجودة على
+       المشروع أو رجّعت خطأ نبني النسخة من cloud.js (PostgREST بفلاتر org_id). */
+    var viaCloud = function () {
+      if (window.CLOUD && typeof window.CLOUD.clientExport === "function") return window.CLOUD.clientExport();
+      return Promise.reject(new Error("النسخ السحابي غير متاح"));
+    };
+    return Promise.resolve(sb.rpc("mizan_client_export")).then(function (r) {
+      if (r && !r.error && r.data) return r.data;
+      return viaCloud();
+    }, function () { return viaCloud(); });
   }
   // استعادة نسخة العميل: تطلب كلمة المرور الحالية أولًا (تحقق داخل القاعدة)
   function clientRestore(password, payload) {

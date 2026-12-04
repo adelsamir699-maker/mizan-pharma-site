@@ -77,6 +77,57 @@
 
   // 🗂 السطور اللي الجهاز ده شافها فعلًا في آخر تنزيل (local_id -> uuid السحابي).
   // الحذف السحابي بيتم بس للسطور دي: جهاز ما يشوفش سطر قط لا يمسحه.
+  /* 🧱 بناء 352: نسخة احتياطية لصاحب الشركة — بيانات شركته **بس**، مقروءة من السحابة.
+     الحصر مضمون بالبناء: كل جدول رئيسي بيتقرا بـ org_id = شركة المستخدم (pagedReadAll)،
+     وجداول السطور بتتقرا بأبوها من PARENT_OF ⇒ مستحيل تدخل بيانات شركة تانية. */
+  function clientExport() {
+    var client = DATA.client();
+    var org = cloudOrgId();
+    if (!client || !org) return Promise.reject(new Error("مفيش اتصال بالسحابة"));
+    var PARENTS = ["products", "customers", "suppliers", "sales", "purchases", "sale_returns",
+      "purchase_returns", "treasury", "customer_txs", "supplier_txs", "journal_entries", "vouchers",
+      "checks", "fixed_assets", "cashier_shifts", "car_trips", "categories", "units", "warehouses"];
+    var pack = { exportedAt: new Date().toISOString(), orgId: org, org: null, tables: {} };
+    function chunks(ids, n) { var out = []; for (var i = 0; i < ids.length; i += n) out.push(ids.slice(i, i + n)); return out; }
+    function readChildren(tbl, fk, ids) {
+      if (!ids.length) return Promise.resolve([]);
+      var acc = [];
+      return chunks(ids, 150).reduce(function (p, part) {
+        return p.then(function () {
+          return client.from(tbl).select("*").in(fk, part).then(function (r) {
+            if (r.error) throw r.error;
+            acc = acc.concat(r.data || []);
+          });
+        });
+      }, Promise.resolve()).then(function () { return acc; });
+    }
+    var chain = Promise.resolve();
+    PARENTS.forEach(function (t) {
+      chain = chain.then(function () {
+        return pagedReadAll(t, { select: "*", pageSize: 1000 }).then(function (rd) {
+          pack.tables[t] = (rd && rd.ok && rd.rows) ? rd.rows : [];
+        }).catch(function () { pack.tables[t] = []; });
+      });
+    });
+    chain = chain.then(function () {
+      return client.from("organizations").select("*").eq("id", org).limit(1).then(function (r) {
+        if (!r.error && r.data && r.data[0]) pack.org = r.data[0];
+      }).catch(function () { });
+    });
+    [["sale_items", PARENT_OF.sale_items, "sales"],
+     ["purchase_items", PARENT_OF.purchase_items, "purchases"],
+     ["sale_return_items", PARENT_OF.sale_return_items, "sale_returns"],
+     ["purchase_return_items", PARENT_OF.purchase_return_items, "purchase_returns"],
+     ["journal_lines", PARENT_OF.journal_lines, "journal_entries"]].forEach(function (c) {
+      chain = chain.then(function () {
+        var ids = (pack.tables[c[2]] || []).map(function (r) { return r.id; }).filter(Boolean);
+        return readChildren(c[0], c[1], ids).then(function (rows) { pack.tables[c[0]] = rows; })
+          .catch(function () { pack.tables[c[0]] = []; });
+      });
+    });
+    return chain.then(function () { return pack; });
+  }
+
   function seenIds(name) {
     var m = (W.idMap && W.idMap[name]) || {};
     var s = {};
@@ -2490,6 +2541,7 @@
     useBatchRows: useBatchRows,
     loadAll: loadAll,
     pullLazyTable: pullLazyTable,
+    clientExport: clientExport,
     // 🧱 بناء 248: «جدول الشيكات مش موجود على السحابة خالص» — علامة **ثابتة** (42P01/PGRST205
     // بس، مش زعلة نت). app.js بيستخدمها علشان ميستناش للأبد: لو الجدول مالوش وجود فـ
     // «الشيكات لسه بتنزل» حالة مستحيلة ⇒ يرجع للسلوك القديم بدل ما القيد ما يتكتبش خالص.
