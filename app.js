@@ -4309,6 +4309,45 @@ function saveSettings() {
     } catch (e) { return AUTO_PRINT_SALE_DEFAULT; }
   }
 
+  /* ========== 🧱 بناء 350: شريط بعد الحفظ (طباعة / واتس / تم) ========== */
+  const POST_SAVE_BAR_DEFAULT = true;
+  let postSaveBarInv = null;
+  function postSaveBarOn() {
+    try {
+      const norm = (v) => (v === false || v === "false" || v === 0 || v === "0") ? false
+        : (v === true || v === "true" || v === 1 || v === "1") ? true : undefined;
+      let raw = orgSettValue("invoice_fields", null);
+      if (typeof raw === "string") { try { raw = JSON.parse(raw); } catch (e) { raw = null; } }
+      if (raw && typeof raw === "object") {
+        const v = norm(raw.post_save_bar);
+        if (v !== undefined) return v;
+      }
+      const sv = norm(settings && settings.postSaveBar);
+      if (sv !== undefined) return sv;
+      return POST_SAVE_BAR_DEFAULT;
+    } catch (e) { return POST_SAVE_BAR_DEFAULT; }
+  }
+  function hidePostSaveBar() {
+    postSaveBarInv = null;
+    const b = $("#postSaveBar");
+    if (b) b.hidden = true;
+  }
+  function showPostSaveBar(inv) {
+    const b = $("#postSaveBar");
+    if (!b || !inv) return;
+    postSaveBarInv = inv;
+    const m = $("#postSaveMsg");
+    if (m) m.textContent = "🧾 تم حفظ الفاتورة " + (inv.invoiceNumber || "") + " — " + fmt(inv.grandTotal != null ? inv.grandTotal : 0) + " ج.م";
+    if (!b.dataset.bound) {
+      b.dataset.bound = "1";
+      const bp = $("#btnPostSavePrint"), bw = $("#btnPostSaveWa"), bd = $("#btnPostSaveDone");
+      if (bp) bp.addEventListener("click", () => { try { if (postSaveBarInv) printInvoice(postSaveBarInv); } catch (e) { toast("⚠️ الطباعة فشلت — تقدر تطبعها من «استعلام الفواتير».", "warning"); } });
+      if (bw) bw.addEventListener("click", () => { try { if (postSaveBarInv) shareInvoicePdf(postSaveBarInv); } catch (e) { toast("⚠️ مشاركة الواتس فشلت — تقدر تشاركها من «استعلام الفواتير».", "warning"); } });
+      if (bd) bd.addEventListener("click", () => { hidePostSaveBar(); try { flashCenter("✅ تمام"); } catch (e) { } });
+    }
+    b.hidden = false;
+  }
+
   /* ========== 🆕 بناء 180: «تعديل سعر الصنف وقت فاتورة البيع» ==========
      اختيار صاحب الشركة في «إعدادات مؤسستك»، بيتخزّن خامًًا جوّه نفس الحقل jsonb
      organizations.invoice_fields (مفتاح price_edit) — بلا أي ترقية SQL. والاختيار
@@ -11027,7 +11066,7 @@ function saveSettings() {
       if (!cur) return;
       if (!invoiceNoTaken("sale", cur, 0)) return;
       const d = document.getElementById("dtpDate");
-      invNextFreeNumber("sale", (d && d.value) || todayISO(), "txtInvoiceNo");
+      invNextFreeNumber("sale", todayISO(), "txtInvoiceNo");
     } catch (e) { }
   }
 
@@ -12680,7 +12719,7 @@ function saveSettings() {
        وعلى تاريخ الفاتورة نفسها — أقرب رقم فاضي فعلاً، وبيتكتب في الخانة. (كان بيقرأ
        `$("#txtInvoiceNo").value` أولًا، والخانة بتتعبّى مرة واحدة أول ما الشاشة تتفتح ⇒
        على الموبايل رقم قديم يتكرر والرفض يعيد نفسه كل ضغطة.) */
-    const _no294 = invNextFreeNumber("sale", invDate, "txtInvoiceNo");
+    const _no294 = invNextFreeNumber("sale", todayISO(), "txtInvoiceNo");
     const invNo = _no294.no;
     if (_no294.takenBefore > 0) posNoAutoFixedMsg(invNo);
     // 🧱 بناء 257 (بند #9): الفحص **قبل أي أثر** (مخزون/خزينة/قيد) — رقم مستخدم = رفض برسالة
@@ -12845,7 +12884,10 @@ function saveSettings() {
     /* 🧱 بناء 257 (بند #9): فشل الطباعة كان بيوقف `posNewInvoice()` ⇒ النموذج يفضل بنفس الرقم
        المحفوظ وضغطة تانية تحفظ نسخة تانية. الطباعة آخر خطوة وما ينفعش تمنع التصفير. */
     try {
-      if (autoPrintSaleInvoice()) printInvoice(invoice);
+      if (postSaveBarOn()) {
+        showPostSaveBar(invoice);
+        flashCenter("🧾 تم حفظ الفاتورة " + invoice.invoiceNumber + " بنجاح");
+      } else if (autoPrintSaleInvoice()) printInvoice(invoice);
       else flashCenter("🧾 تم حفظ الفاتورة " + invoice.invoiceNumber + " بنجاح");
     } catch (e) {
       console.error("printInvoice:", e);
@@ -27253,6 +27295,8 @@ id: nextVoucherId(),
     // 🆕 T3: اختيار «اطبع فاتورة المبيعات أوتوماتيك؟» (القيمة الخام جوه invoice_fields)
     const apEl = settFieldEl(prefix, "setAutoPrintSale");
     if (apEl) apEl.value = autoPrintSaleInvoice() ? "1" : "0";
+    const psEl = settFieldEl(prefix, "setPostSaveBar");
+    if (psEl) psEl.value = postSaveBarOn() ? "1" : "0";
     // 🆕 بناء 180: «تعديل سعر الصنف وقت فاتورة البيع؟» (القيمة الخام جوه invoice_fields كمان)
     const peEl = settFieldEl(prefix, "setPriceEdit");
     if (peEl) peEl.value = priceEditAllowed() ? "1" : "0";
@@ -27305,6 +27349,14 @@ id: nextVoucherId(),
     } else if (prevAutoPrint !== undefined) {
       org.invoice_fields.auto_print_sale = prevAutoPrint;
     }
+    const prevPostSaveBar = (org.invoice_fields && typeof org.invoice_fields === "object") ? org.invoice_fields.post_save_bar : undefined;
+    const psSelRaw = v("setPostSaveBar");
+    if (psSelRaw !== null) {
+      org.invoice_fields.post_save_bar = (psSelRaw === "1");
+      try { settings.postSaveBar = org.invoice_fields.post_save_bar; } catch (e) { }
+    } else if (prevPostSaveBar !== undefined) {
+      org.invoice_fields.post_save_bar = prevPostSaveBar;
+    }
     // 🆕 بناء 180: «تعديل سعر الصنف وقت فاتورة البيع؟» (يبقى خام: normalizeInvFields ما بيعرفوش)
     const peSelRaw = v("setPriceEdit");
     if (peSelRaw !== null) {
@@ -27334,6 +27386,10 @@ id: nextVoucherId(),
       settings.autoPrintSale = !(ap === false || ap === "false" || ap === 0 || ap === "0");
     }
     // 🆕 بناء 180: مرآة محلية لاختيار «تعديل سعر الصنف وقت فاتورة البيع؟»
+    if (org.invoice_fields && org.invoice_fields.post_save_bar !== undefined) {
+      const pb = org.invoice_fields.post_save_bar;
+      settings.postSaveBar = !(pb === false || pb === "false" || pb === 0 || pb === "0");
+    }
     if (org.invoice_fields && org.invoice_fields.price_edit !== undefined) {
       const pe = org.invoice_fields.price_edit;
       settings.priceEdit = (pe === true || pe === "true" || pe === 1 || pe === "1");
@@ -29680,8 +29736,11 @@ id: nextVoucherId(),
        (الرقم بيحمل التاريخ وهو بصمة اليوم) — بشرط إن الرقم الحالي بنفس شكل النوع. */
     const dtpDateEl = $("#dtpDate");
     if (dtpDateEl) dtpDateEl.addEventListener("change", () => {
-      const p = invParseNew2($("#txtInvoiceNo").value) || invParseNew($("#txtInvoiceNo").value);
-      if (p && p.digit === "2") invNextFreeNumber("sale", $("#dtpDate").value || todayISO(), "txtInvoiceNo");
+      try {
+        const d = String(dtpDateEl.value || "");
+        if (!d) { dtpDateEl.value = todayISO(); return; }
+        toast("📅 تاريخ الفاتورة: " + d + " — رقم الفاتورة زي ما هو (" + $("#txtInvoiceNo").value + ").", "info");
+      } catch (e) { }
     });
     const dtpPDateEl = $("#dtpPDate");
     if (dtpPDateEl) dtpPDateEl.addEventListener("change", () => {
