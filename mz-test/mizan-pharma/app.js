@@ -4249,8 +4249,8 @@ function saveSettings() {
     if (now - lastSyncWarnAt < 60000) return;   // رسالة واحدة في الدقيقة مش أكتر
     lastSyncWarnAt = now;
     const label = SYNC_FRIENDLY_NAMES[what] || "البيانات";
-    toast("رفع «" + label + "» للسحابة مكملش دلوقتي. بياناتك على الجهاز محفوظة عادي — " +
-      "اتأكد من الإنترنت وبعدها احفظ أي تعديل صغير وهيتبعت كله.");
+    toast("⚠️ رفع «" + label + "» للسحابة فشل — العمليات الأخيرة محفوظة على الجهاز بس ولسه ماوصلتش للسحابة (مش هتظهر على باقي الأجهزة). " +
+      "اتأكد من الإنترنت وبعدها احفظ أي تعديل صغير وهيتبعت كله، ولو الرسالة اتكررت بلّغ المبرمج.", "error");
   };
   // حارس «المسح الكامل»: البرنامج وقف مسح كبير على السحابة لأن بيانات الجهاز كانت ناقصة
   DATA.onWipeBlocked = function (what, cloudCount) {
@@ -24739,6 +24739,17 @@ id: nextVoucherId(),
       })();
     } catch (e) { __cloudJrnRefsBusy = false; }
   }
+  const jrnHealCloudChecked = new Set();
+  function jrnHealCloudCheck(keys) {
+    try {
+      if (!DATA || !DATA.client || !DATA.client() || !DATA.orgId()) return;
+      DATA.client().from("journal_entries").select("ref_id").eq("org_id", DATA.orgId()).in("ref_id", keys).then(function (r) {
+        if (!r || r.error) return;
+        (r.data || []).forEach(function (x) { const k = String((x && x.ref_id) || "").trim(); if (k && __cloudJrnRefs) __cloudJrnRefs.add(k); });
+        keys.forEach(function (k) { jrnHealCloudChecked.add(k); });
+      }, function () { });
+    } catch (e) { }
+  }
   function reconcileJournalWithDocs() {
     if (!A.online || A.adopting || A.cleaning) return 0;
     if (!bigDataLoaded("journal_entries")) return 0;
@@ -24767,6 +24778,17 @@ id: nextVoucherId(),
     const healRefs = new Set();
     (journalEntries || []).forEach((j) => { const r = String((j && j.refId) || "").trim(); if (r) healRefs.add(r); });
     __cloudJrnRefs.forEach((r) => healRefs.add(r));
+    /* build 372: فواتير جهاز تاني ممكن توصل (مبيعات) قبل قيودها أو بعد قراءة refs أول الجلسة —
+       من غير الفحص ده الجهاز كان بيولّد قيدًا مكررًا بأرقامه فيترفض بـ 409 وكل دفعة الرفع تفشل.
+       نسأل السحابة عن مفاتيح المستندات الناقصة (مرة لكل مفتاح) ونسيب الدورة دي. */
+    {
+      const cand = [];
+      const addCand = (kind, arr) => (arr || []).forEach((inv) => {
+        try { const k = invoiceJrnKey(kind, inv); if (k && !healRefs.has(k) && !jrnHealCloudChecked.has(k)) cand.push(k); } catch (e) { }
+      });
+      addCand("sale", sales); addCand("purchase", purchases);
+      if (cand.length) { jrnHealCloudCheck(cand.slice(0, 150)); return 0; }
+    }
     const healInvoice = (kind, inv) => {
       const key = invoiceJrnKey(kind, inv);
       if (!key || healRefs.has(key)) return;
