@@ -864,6 +864,7 @@
           code: r.code || "",
           unit: r.unit || "",
           qty: Number(r.qty || 0),
+          bonusQty: Number(r.bonus_qty || 0),
           price: Number(r.price || 0),
           discount: Number(r.discount || 0),
           tax: Number(r.tax || 0),
