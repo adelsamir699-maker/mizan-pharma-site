@@ -23820,12 +23820,43 @@ id: nextVoucherId(),
       } catch (e) { }
     }, 1200);
   }
+  /* build 368: ترقيم الأجهزة تلقائي للشركة الجديدة. بيتفعّل مرة واحدة بس، من جهاز المالك، وبس لو
+     السحابة أكدت إن الشركة فاضية فعلًا (صفر فواتير مبيعات ومشتريات). أي شركة فيها بيانات ما بتتلمسش.
+     جهاز المالك = نطاق 1، وأي جهاز تاني لازم المالك يحدد له رقم (الرسالة بتشرح). */
+  let NB_AUTO_BUSY = false;
+  function nbAutoActivate(st) {
+    if (NB_AUTO_BUSY || nbActive()) return;
+    if (st && (st.numBlocks || st.numBlocksAuto)) return;
+    let p = null; try { p = DATA.getProfile && DATA.getProfile(); } catch (e) { }
+    if (!p || !isOrgAdmin(p)) return;
+    const org = nbOrgId(), dev = nbDevId();
+    if (!org || !dev || !(window.DATA && DATA.client)) return;
+    NB_AUTO_BUSY = true;
+    const c = DATA.client();
+    const cnt = function (t) {
+      return c.from(t).select("id", { count: "exact", head: true }).eq("org_id", org).then(function (r) {
+        if (!r || r.error || typeof r.count !== "number") throw new Error("count");
+        return r.count;
+      });
+    };
+    Promise.all([cnt("sales"), cnt("purchases")]).then(function (res) {
+      if (res[0] !== 0 || res[1] !== 0) return;
+      const iso = new Date().toISOString(), map = {}; map[dev] = 1;
+      const cfg = { v: 2, active: true, auto: true, map: map, names: {}, at: iso };
+      return DATA.saveClientSett({ org: { settings: { numBlocks: cfg, numBlocksAuto: iso } } }).then(function () {
+        nbApplyCfg(cfg, true);
+        try { addActivity("نطاق الأرقام", "اتفعّل ترقيم الأجهزة تلقائيًا للشركة الجديدة (جهازك = نطاق 1)."); } catch (e) { }
+        try { toast("اتفعّل ترقيم الأجهزة تلقائيًا. أي جهاز جديد لازم تحدد له رقم من «إعدادات مؤسستك ← نطاق أرقام الأجهزة» قبل ما يفتح الفواتير.", "info"); } catch (e) { }
+      });
+    }).catch(function () { }).then(function () { NB_AUTO_BUSY = false; });
+  }
   function idFloorsPull() {
     if (!A.online || !(window.DATA && DATA.clientSett)) return;
     try {
       DATA.clientSett().then((p) => {
         const st = p && p.org && p.org.settings;
         try { nbApplyCfg(st && st.numBlocks ? st.numBlocks : null); nbRegisterDevice(); } catch (e) { }
+        try { nbAutoActivate(st); } catch (e) { }
         if (!st || !st.idFloors) return;
         const before = JSON.stringify(idFloorsObj());
         idFloorsApply(st.idFloors);
