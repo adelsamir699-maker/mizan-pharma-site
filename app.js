@@ -27239,6 +27239,11 @@ id: nextVoucherId(),
 
   // تعبئة حقول بيانات المنشأة / الضريبة من كائن org (سحابة)
   function settFillOrgFields(prefix) {
+    /* 🧱 بناء 55: زر «نسخة احتياطية من بيانات شركتي» لصاحب الشركة فقط. */
+    try {
+      const bcb = document.getElementById("btnClientBackup");
+      if (bcb) bcb.hidden = !isCompanyOwnerAcct();
+    } catch (e) { }
     const p = settPayload(prefix);
     const org = (p && p.org) || {};
     // 🛡 بناء 25 (بند #21): حمولة السحابة الناقصة/الفشل ما تفرّغش بيانات المنشأة.
@@ -28039,7 +28044,10 @@ id: nextVoucherId(),
         const blob = new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" });
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = "mizan-backup-" + todayISO() + ".json";
+        // بناء 55: اسم الملف = اسم الشركة + تاريخ التنزيل (مثال: CompanyName_2026-12-04.json)
+        const orgNm = (((pack.org && (pack.org.name || pack.org.org_name)) || (settings && settings.orgName) || "mizan") + "")
+          .replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim() || "mizan";
+        a.download = orgNm + "_" + todayISO() + ".json";
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 4000);
         addActivity("نسخ احتياطي", "تصدير نسخة احتياطية من بيانات مؤسستي");
