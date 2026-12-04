@@ -1148,7 +1148,7 @@
           return xn === trName || (x.account_no && tr.accountNo && norm(x.account_no) === norm(tr.accountNo)) || (xn && trName && (xn.includes(trName) || trName.includes(xn)));
         });
         if (item) {
-          item.balance = tr.balance;
+          item.balance = treasuryBalance(tr);
           // 🛡 بناء 119: الرصيد الافتتاحي كمان. كان الجاري بس هو اللي بيتمرّ، فسطر
           // «إعدادات مؤسستك» يفضل ماسك 50,000 و syncTreasuryFromSett (الضبط هو المرجع
           // للافتتاحي) كان بيرجع يكتبه فوق الرقم اللي المستخدم صيّره صفر — ده جذر
@@ -1339,10 +1339,12 @@
     reconcileTreasuryWithTxs();
     const moversReady = treasuryMoversReady();
     const ledgerReady = treasuryLedgerReady();
-    const primary = ledgerReady ? treasuryPrimaryByAccount() : {};
+    /* 🧱 بناء 358: مع مفتاح الخزائن الفرعية، رصيد الخزينة المحفوظ يفضل محسوب من
+       المستندات لأنه أساس التسوية الافتتاحية للحساب الفرعي. */
+    const primary = (ledgerReady && !treasurySubOn()) ? treasuryPrimaryByAccount() : {};
     treasury.forEach((tr) => {
       const tid = Number(tr.id);
-      if (ledgerReady) {
+      if (ledgerReady && !treasurySubOn()) {
         const a = accForTreasuryAcc(tr);
         if (a) {
           // أكتر من خزينة لنفس الحساب (بنك + إنستا) ⇒ الرصيد في صف واحد بس عشان ما يتعدّدش.
@@ -1413,6 +1415,14 @@
       }
       syncTreasuryItemToSett(tr);
     });
+    /* 🧱 بناء 360: بعد ما جداول الحركة تنزل ويُعاد حساب أرصدة الخزائن، ده أنسب
+       وقت لترحيل التسوية الافتتاحية للحسابات الفرعية. */
+    try {
+      if (!window.__taccBusy && treasurySubOn() && treasuryMoversReady()) {
+        window.__taccBusy = true;
+        try { initTreasurySubAccounts(); } finally { window.__taccBusy = false; }
+      }
+    } catch (e) { }
     return saveTreasury();
   }
 
@@ -6156,10 +6166,10 @@ function saveSettings() {
     const purToday = purchases.filter((p) => isToday(p.invoiceDate)).reduce((m, p) => m + (p.grandTotal || 0), 0) - retPurToday;
     const expToday = vouchers.filter((v) => v.type === "out" && isToday(v.date) && !isMoveVoucher(v)).reduce((m, v) => m + (v.amount || 0), 0);
     const revToday = vouchers.filter((v) => v.type === "in" && isToday(v.date) && !isMoveVoucher(v)).reduce((m, v) => m + (v.amount || 0), 0);
-    const treTotal = treasury.reduce((m, t) => m + (t.balance || 0), 0);
+    const treTotal = treasury.reduce((m, t) => m + (treasuryBalance(t) || 0), 0);
     // 🧾 بناء 190 (طلب المالك 19/10): تفصيل أرصدة الأموال — النقدية لوحدها بغض النظر عن
     // المحافظ/إنستا باي، وكل واحد رصيد مستقل، والشيكات (لسه تحت التحصيل) سطر لوحده.
-    const kSum = (ty) => Math.round(treasury.filter((t) => t.type === ty).reduce((m, t) => m + (Number(t.balance) || 0), 0) * 100) / 100;
+    const kSum = (ty) => Math.round(treasury.filter((t) => t.type === ty).reduce((m, t) => m + (Number(treasuryBalance(t)) || 0), 0) * 100) / 100;
     const kCash = kSum("cash"), kBank = kSum("bank"), kWallet = kSum("wallet"), kInsta = kSum("instapay");
     const kChecks = Math.round((Array.isArray(checks) ? checks : [])
       .filter((c) => c && c.status === "pending" && c.direction !== "out")
@@ -16736,7 +16746,7 @@ id: nextVoucherId(),
           '<td>' + esc(t.name) + '</td>' +
           '<td>' + typeName + '</td>' +
           '<td>' + esc(t.accountNo || (t.type === "bank" ? "—" : t.type === "wallet" ? (t.phone || "—") : "—")) + '</td>' +
-          '<td class="' + (t.balance > 0 ? "balance-debit" : "balance-credit") + '">' + fmt(t.balance) + ' ج.م</td>' +
+          '<td class="' + (treasuryBalance(t) > 0 ? "balance-debit" : "balance-credit") + '">' + fmt(treasuryBalance(t)) + ' ج.م</td>' +
           amtTd(tTotals.in, "in") +
           amtTd(tTotals.out, "out") +
           '<td class="cell-actions"><button class="btn small blue" type="button" data-act="edit">✏️</button></td>';
@@ -22204,6 +22214,16 @@ id: nextVoucherId(),
   // الاحتياطي كان ميت ⇒ الدالة بترجع null ⇒ invoiceJrnPlan يرد {error:"cash"} ⇒ **الترحيل بيتلغى**.
   // الإصلاح: الكود بالحرف ⇒ نسخة الكود بلا نقاط ⇒ بالاسم (بلا شرط parentId)، وإلا لا يوجد حساب مطابق.
   function accForTreasuryAcc(t) {
+    // 🧱 بناء 355: مع مفتاح الخزائن الفرعية، الترحيل بيروح على الحساب الفرعي للخزينة
+    if (t && treasurySubOn()) {
+      try {
+        var sub = ensureTreasuryAcc(t);
+        if (sub) return sub;
+      } catch (e) { }
+    }
+    return treasuryParentAcc(t);
+  }
+  function accForTreasuryAccLegacy(t) {
     // 🧾 بناء 190: «إنستا باي» بترحّل على حساب البنوك (1.1.2) — رصيدها المنفصل في اللوحة
     // محسوب من نوع الخزينة نفسه، فالمركز المالي/الدليل يفضلوا بسيطين.
     const byCode = { cash: "1.1.1", bank: "1.1.2", instapay: "1.1.2", wallet: "1.1.3" };
@@ -22221,6 +22241,125 @@ id: nextVoucherId(),
     return accounts.find((x) => x && x.isActive && String(x.code || "") === "111") || null;
   }
 
+  /* 🧱 بناء 355 (اختيار Adel A): كل خزينة ليها حساب فرعي تحت حساب نوعها،
+     والترحيل والرصيد بيقروا من الدليل. مقفولة بمفتاح المؤسسة `treasury_subacc`
+     لحد ما يتوافق على ترحيل المؤسسات القديمة — من غير المفتاح السلوك زي ما هو بالحرف. */
+  function treasuryParentAcc(t) {
+    const byCode = { cash: "1.1.1", bank: "1.1.2", instapay: "1.1.2", wallet: "1.1.3" };
+    const byName = { cash: "صناديق", bank: "البنوك", instapay: "البنوك", wallet: "المحافظ" };
+    const key = t && byCode[t.type] ? t.type : "cash";
+    let a = accounts.find((x) => String(x.code) === byCode[key] && x.isActive);
+    if (a) return a;
+    const bare = byCode[key].replace(/\./g, "");
+    a = accounts.find((x) => x && x.isActive && String(x.code || "").replace(/\./g, "") === bare);
+    if (a) return a;
+    a = accounts.find((x) => x.type === "asset" && x.isActive && (x.nameAr || "").includes(byName[key]));
+    if (a) return a;
+    a = accounts.find((x) => String(x.code) === "1.1.1" && x.isActive);
+    if (a) return a;
+    return accounts.find((x) => x && x.isActive && String(x.code || "") === "111") || null;
+  }
+  function treasurySubOn() {
+    try {
+      var pick = [
+        (typeof bkpState !== "undefined" && bkpState && typeof bkpState === "object") ? bkpState : null,
+        (typeof csetData !== "undefined" && csetData && csetData.org && csetData.org.invoice_fields) ? csetData.org.invoice_fields : null,
+        (typeof INV_ROW_CACHE !== "undefined" && INV_ROW_CACHE && typeof INV_ROW_CACHE === "object") ? INV_ROW_CACHE : null,
+        (typeof settings !== "undefined" && settings && settings.invFields) ? settings.invFields : null
+      ];
+      for (var i = 0; i < pick.length; i++) {
+        var o = pick[i];
+        if (o && o.treasury_subacc !== undefined && o.treasury_subacc !== null) {
+          var v = o.treasury_subacc;
+          return v === true || v === "true" || v === 1 || v === "1";
+        }
+      }
+    } catch (e) { }
+    return false;
+  }
+  function ensureTreasuryAcc(t) {
+    var parent = treasuryParentAcc(t);
+    if (!parent) return null;
+    var code = String(parent.code) + "." + String(t.id);
+    var a = accounts.find(function (x) { return x && String(x.code) === code; });
+    if (a) return a.isActive === false ? parent : a;
+    a = {
+      id: nextAccountId(), code: code, nameAr: String(t.name || "خزينة"),
+      type: "asset", parentId: parent.id, openingBalance: 0, isActive: true
+    };
+    accounts.push(a);
+    try { saveAccounts(); } catch (e) { }
+    return a;
+  }
+  function treasuryBalance(t) {
+    if (!t) return 0;
+    if (treasurySubOn()) {
+      try {
+        var carried = (journalEntries || []).some(function (j) {
+          return j && String(j.refId || "") === "TACC:" + t.id;
+        });
+        if (carried) {
+          var a = ensureTreasuryAcc(t);
+          if (a) return round2(accountCurrent(a));
+        }
+      } catch (e) { }
+    }
+    return round2(Number(t.balance) || 0);
+  }
+  function carryTreasuryToSub(t) {
+    if (!t || !treasurySubOn()) return null;
+    var sub = ensureTreasuryAcc(t), parent = treasuryParentAcc(t);
+    if (!sub || !parent || Number(sub.id) === Number(parent.id)) return null;
+    try { if (typeof treasuryMoversReady === "function" && !treasuryMoversReady()) return null; } catch (e) { }
+    var sibs = (treasury || []).filter(function (x) {
+      if (!x) return false;
+      var p2 = null;
+      try { p2 = treasuryParentAcc(x); } catch (e) { p2 = null; }
+      return p2 && Number(p2.id) === Number(parent.id);
+    });
+    if (!sibs.length) return null;
+    var done = (journalEntries || []).some(function (j) {
+      return j && String(j.refId || "").indexOf("TACC:") === 0 &&
+        sibs.some(function (x) { return String(j.refId) === "TACC:" + x.id; });
+    });
+    if (done) return null;
+    var pool = round2(accountCurrent(parent));
+    if (!pool) return null;
+    var weights = sibs.map(function (x) { return round2(Number(x.balance) || 0); });
+    var totalW = round2(weights.reduce(function (a, b) { return a + b; }, 0));
+    var shares = sibs.map(function (x, i) {
+      if (!totalW) return i === 0 ? pool : 0;
+      return round2(pool * weights[i] / totalW);
+    });
+    var diff = round2(pool - shares.reduce(function (a, b) { return a + b; }, 0));
+    if (diff) shares[shares.length - 1] = round2(shares[shares.length - 1] + diff);
+    var made = [];
+    sibs.forEach(function (x, i) {
+      var amt = shares[i];
+      if (!amt) return;
+      var s2 = ensureTreasuryAcc(x);
+      if (!s2 || Number(s2.id) === Number(parent.id)) return;
+      var lines = amt > 0
+        ? [{ accountId: Number(s2.id), debit: amt, credit: 0 }, { accountId: Number(parent.id), debit: 0, credit: amt }]
+        : [{ accountId: Number(s2.id), debit: 0, credit: -amt }, { accountId: Number(parent.id), debit: -amt, credit: 0 }];
+      var j = {
+        id: nextJournalId(), number: jrnNo(), date: todayISO(),
+        desc: "تسوية افتتاحية — " + (x.name || "خزينة") + " — " + fmt(Math.abs(amt)) + " ج.م",
+        ref: "تسوية خزينة", refType: "تسوية خزينة", refId: "TACC:" + x.id, lines: lines
+      };
+      try { settleJrnLines(j.lines, 1); } catch (e) { }
+      journalEntries.push(j);
+      made.push(j);
+    });
+    if (made.length) { try { persistJournal(); saveAccounts(); } catch (e) { } }
+    return made.length ? made[0] : null;
+  }
+  function initTreasurySubAccounts() {
+    if (!treasurySubOn()) return 0;
+    var n = 0;
+    try { (treasury || []).forEach(function (t) { if (carryTreasuryToSub(t)) n++; }); } catch (e) { }
+    return n;
+  }
   // قائمة خزائن بملصق الرصيد، والنقدية أولًا (المفضل) ثم البنوك فالمحافظ
   function fillTreasurySelect(selId, labelMainCash) {
     const el = $(selId);
