@@ -292,12 +292,30 @@
     return (username || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "") + "@mizan.app";
   }
 
+  // 🔤 بناء 370: اسم المستخدم حساس لحالة الحروف للحسابات اللي ليها login_name.
+  // الحسابات القديمة (login_name فاضي) بتدخل زي الأول بدون أي تغيير.
+  function checkLoginCase(username, r) {
+    var typed = String(username || "").trim();
+    var uid = r && r.data && r.data.user && r.data.user.id;
+    if (!uid) return Promise.resolve();
+    return sb.from("profiles").select("login_name").eq("id", uid).maybeSingle().then(function (pr) {
+      var ln = pr && pr.data && pr.data.login_name;
+      if (ln && ln !== typed) {
+        var ce = new Error("اسم المستخدم غير صحيح (انتبه لحروف كبيرة/صغيرة)");
+        ce.caseMismatch = true;
+        clearSessionTokens();
+        return sb.auth.signOut().then(function () { throw ce; }, function () { throw ce; });
+      }
+    }, function () { /* لو القراءة فشلت ما نمنعش الدخول */ });
+  }
+
   function login(username, pass) {
     return ensureLib().then(function () {
       if (!sb) init();
       if (!sb) throw new Error("لا يوجد إعداد اتصال");
       return sb.auth.signInWithPassword({ email: toEmail(username), password: pass }).then(function (r) {
         if (r.error) throw r.error;
+        return checkLoginCase(username, r).then(function () {
         lastCreds = { username: username, pass: pass };
         saveSessionTokens(r.data.session); // للاسترجاع التلقائي بعد التحديث/إعادة الفتح
         // 🔐 بناء 263: نفس الحساب ممنوع يبقى مفتوح على جهازين في نفس الوقت
@@ -310,6 +328,7 @@
             return sb.auth.signOut().then(function () { throw be; }, function () { throw be; });
           }
           return loadProfile().then(function () { return true; });
+        });
         });
       });
     });
