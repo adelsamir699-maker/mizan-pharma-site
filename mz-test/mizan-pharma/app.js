@@ -13285,6 +13285,7 @@ function saveSettings() {
     $("#txtPPSearch").value = "";
     $("#txtPPCode").value = "";
     $("#numPPQty").value = "1";
+    $("#numPPBonus").value = "";
     $("#txtPPPrice").value = "";
     if ($("#txtPPPaid")) $("#txtPPPaid").value = "0";
     ppScanStateClear();
@@ -13359,6 +13360,9 @@ function saveSettings() {
     }
     let qty = parseFloat(String($("#numPPQty").value).replace(/,/g, ""));
     if (!(qty > 0)) qty = 1;
+    /* bonus qty from supplier: free units, stock only, no money */
+    let bonus = parseFloat(String($("#numPPBonus").value).replace(/,/g, ""));
+    if (!(bonus > 0)) bonus = 0;
     let price = parseFloat(String($("#txtPPPrice").value).replace(/,/g, ""));
     if (!(price > 0)) {
       price = lastPriceOf(prod) || 0;
@@ -13371,6 +13375,7 @@ function saveSettings() {
     const existing = ppItems.find((it) => it.productId === prod.id);
     if (existing) {
       existing.qty = Math.round((existing.qty + qty) * 100) / 100;
+      existing.bonus = Math.round(((Number(existing.bonus) || 0) + bonus) * 100) / 100;
     } else {
       ppItems.push({
         productId: prod.id,
@@ -13378,6 +13383,7 @@ function saveSettings() {
         nameAr: prod.nameAr,
         unit: prod.unit,
         qty: qty,
+        bonus: bonus,
         price: price,
         discount: 0,
         tax: 0,
@@ -13388,6 +13394,7 @@ function saveSettings() {
     $("#txtPPSearch").value = "";
     $("#txtPPCode").value = "";
     $("#numPPQty").value = "1";
+    $("#numPPBonus").value = "";
     $("#txtPPPrice").value = "";
     ppUpdateBadge(null);   // #217/٢ — نفس باب البيع: السطر نزل ⇒ الشارة تمشي (الوقوف على السطر يهّطها)
     renderPPItems();
@@ -13545,6 +13552,7 @@ function saveSettings() {
         '<td>' + esc(it.nameAr) + '</td>' +
         '<td>' + esc(lineUnitText(it)) + '</td>' +
         '<td><input class="cell-input" data-f="qty" type="text" value="' + esc(it.qty) + '" /></td>' +
+        '<td><input class="cell-input" data-f="bonus" type="text" value="' + esc(it.bonus || 0) + '" /></td>' +
         '<td><input class="cell-input" data-f="price" type="text" value="' + fmt(it.price) + '" /></td>' +
         '<td><input class="cell-input" data-f="discount" type="text" value="' + fmt(it.discount) + '" /></td>' +
         '<td class="c-tax' + (TAX.buyEnabled ? '' : ' tax-hidden') + '"' + (TAX.buyEnabled ? '' : ' style="display:none"') + '>' + fmt(it.tax) + '</td>' +
@@ -13664,6 +13672,7 @@ function saveSettings() {
         nameAr: it.nameAr,
         unit: lineUnit(it),          // 🆕 الوحدة تتحل من الصنف لو السطر فاضي — بتُخزن على الفاتورة نفسها
         qty: it.qty,
+        bonusQty: Number(it.bonus) || 0,
         price: it.price,
         discount: it.discount,
         tax: it.tax,
@@ -13781,8 +13790,13 @@ function saveSettings() {
       if (!p) return;
       const oldQty = Number(p.qty) || 0;
       const price = Number(it.price) || 0;
-      purchaseCostUpdate(p, price, oldQty);
-      stockDocRun("purchase", invNo, () => addStockAt(p, warehouse, it.qty));
+      /* bonus: received = paid + bonus. Money and payable stay on the paid qty;
+         effective unit cost = line total / received feeds the average and margin. */
+      const bonusQty = Number(it.bonus) || 0;
+      const recvQty = Math.round(((Number(it.qty) || 0) + bonusQty) * 100) / 100;
+      const effPrice = recvQty > 0 ? Math.round(((Number(it.total) || 0) / recvQty) * 100) / 100 : price;
+      purchaseCostUpdate(p, effPrice, oldQty);
+      stockDocRun("purchase", invNo, () => addStockAt(p, warehouse, recvQty));
       p.purchasePrice = price;
       p.lastPurchasePrice = price;           // «آخر سعر شراء» = سعر آخر فاتورة دايمًا
     });

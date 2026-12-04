@@ -886,6 +886,7 @@
             discount: Number(it.discount || 0),
             tax: Number(it.tax || 0),
             qty: Number(it.qty || 0),
+            bonus_qty: Number(it.bonusQty || 0),
             price: Number(it.price || 0),
             total: Number(it.total || 0)
           };
