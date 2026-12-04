@@ -27062,11 +27062,13 @@ id: nextVoucherId(),
       list.filter((i) => inRange(i.invoiceDate)).forEach((inv) => {
         (inv.items || []).forEach((it) => {
           const key = it.nameAr;
-          const cur = map.get(key) || { qty: 0, val: 0 };
+          const cur = map.get(key) || { qty: 0, val: 0, bonus: 0 };
           /* 🔧 بناء 258 (بند #30): تحويل رقمي صريح — بيانات قديمة ممكن تكون نصًا،
              و`+=` عليها بيعمل دمج نصي (0 + "5" = "05") ويشوّه سطر التقرير. */
           cur.qty += Number(it.qty) || 0;
           cur.val += Number(it.total) || 0;
+          /* 🎁 بونص المشتريات (بناء 71): عمود «بونص» في تقرير المشتريات حسب الأصناف. */
+          cur.bonus += Number(it.bonusQty) || 0;
           map.set(key, cur);
         });
       });
@@ -27075,7 +27077,7 @@ id: nextVoucherId(),
         if (back) { v.qty -= back.qty; v.val -= back.val; }
       });
       return [...map.entries()]
-        .map(([name, v]) => ({ name: name, qty: Math.round(v.qty * 100) / 100, val: Math.round(v.val * 100) / 100 }))
+        .map(([name, v]) => ({ name: name, qty: Math.round(v.qty * 100) / 100, val: Math.round(v.val * 100) / 100, bonus: Math.round(v.bonus * 100) / 100 }))
         .filter((r) => r.qty > 0 || r.val > 0)
         .sort((a, b) => b.val - a.val);
     };
@@ -27101,7 +27103,7 @@ id: nextVoucherId(),
         .sort((a, b) => b.val - a.val);
     };
 
-    const fill = (tbodyId, rows, cols, dir) => {
+    const fill = (tbodyId, rows, cols, dir, withBonus) => {
       const tb = $(tbodyId);
       tb.innerHTML = "";
       if (!rows.length) {
@@ -27111,13 +27113,13 @@ id: nextVoucherId(),
       rows.forEach((r) => {
         const tr = document.createElement("tr");
         // 🆕 بناء 123: عمود القيمة في التقارير — المبيعات/العملاء = إيراد (أخضر)، المشتريات/الموردين = مصروف (أحمر)
-        tr.innerHTML = '<td>' + esc(r.name) + '</td><td>' + esc(r.qty != null ? Number(r.qty).toLocaleString("en-US") : r.count) + '</td>' + amtTd(r.val, dir);
+        tr.innerHTML = '<td>' + esc(r.name) + '</td><td>' + esc(r.qty != null ? Number(r.qty).toLocaleString("en-US") : r.count) + '</td>' + (withBonus ? '<td>' + esc(Number(r.bonus || 0).toLocaleString("en-US")) + '</td>' : '') + amtTd(r.val, dir);
         tb.appendChild(tr);
       });
     };
 
     fill("#dgvRepSales tbody", agg(sales, true).slice(0, 15), 3, "in");
-    fill("#dgvRepPurch tbody", agg(purchases, false).slice(0, 15), 3, "out");
+    fill("#dgvRepPurch tbody", agg(purchases, false).slice(0, 15), 4, "out", true);
     fill("#dgvRepCust tbody", aggParty(sales, true), 3, "in");
     fill("#dgvRepSupp tbody", aggParty(purchases, false), 3, "out");
 
