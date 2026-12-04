@@ -12670,6 +12670,8 @@ function saveSettings() {
       else toast("العميل مش موجود في قائمة العملاء — اكتب اسمه أو اختره من القائمة.", "warning");
       return;
     }
+    const _whSelEl = $("#cmbPosWarehouse");
+    if (_whSelEl && !_whSelEl.value && _whSelEl.options.length) _whSelEl.value = _whSelEl.options[0].value;
     const warehouse = $("#cmbPosWarehouse").value;
     if (!warehouse) {
       toast("يرجى اختيار المستودع.", "warning");
