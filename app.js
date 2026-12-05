@@ -6630,12 +6630,112 @@ function saveSettings() {
     const body = rows.map(function (r) { return { cells: r.cells }; });
     body.push({ cls: "total", cells: ["الإجمالي", tot[0], tot[1], tot[2], tot[3], tot[4]] });
     return {
-      key: "age", title: "أعمار ديون العملاء حتى " + asOf, sheet: "أعمار ديون العملاء",
+      key: "age", title: "أعمار ديون العملاء (حتى نهاية الفترة)", sheet: "أعمار ديون العملاء",
       head: head, widths: [36, 14, 14, 14, 14, 16], numFrom: 1, rows: body, ok: true,
       note: "محسوبة بأسلوب «الأقدم أولاً» (FIFO) من حركات كل عميل: كل تحصيل بيقفل أقدم فاتورة. مفيش تخصيص تحصيل لفاتورة بعينها متخزّن في النظام، فالأعمار تقديرية بطبيعتها."
     };
   }
-  function rpModel() { return RP.tab === "age" ? rpModelAGE() : RP.tab === "is" ? rpModelIS() : RP.tab === "st" ? rpModelST() : RP.tab === "vat" ? rpModelVAT() : rpModelTB(); }
+  // ===== 💵 بناء 388: قائمة التدفقات النقدية =====
+  function cfCashSet() {
+    const set = {};
+    const add = function (a) { if (a && a.id != null) set[Number(a.id)] = true; };
+    (treasury || []).filter(function (t) { return t && !t.deleted; }).forEach(function (t) {
+      try { if (typeof accForTreasuryAcc === "function") add(accForTreasuryAcc(t)); } catch (e) { }
+      try { if (typeof treasuryParentAcc === "function") add(treasuryParentAcc(t)); } catch (e) { }
+    });
+    (accounts || []).forEach(function (a) {
+      const c = String((a && a.code) || "");
+      if (/^1\.1\.[123]($|\.)/.test(c)) add(a);
+    });
+    return set;
+  }
+  function cfIsCash(set, id) {
+    let guard = 0, a = rpAccById(id);
+    while (a && guard++ < 20) { if (set[Number(a.id)]) return true; a = rpAccById(a.parentId); }
+    return false;
+  }
+  function cfClass(id) {
+    const a = rpAccById(id);
+    const c = String((a && a.code) || ""), n = String((a && a.nameAr) || "");
+    if (/^1\.3($|\.)/.test(c) || /أصول ثابتة|إهلاك|اهلاك/.test(n)) return "inv";
+    if ((a && a.type === "equity") || /^2\.2($|\.)/.test(c) || /رأس المال|مسحوبات|قروض|شركاء/.test(n)) return "fin";
+    return "op";
+  }
+  function rpModelCF() {
+    const set = cfCashSet();
+    const op = {}, inv = {}, fin = {};
+    let net = 0, skipped = 0;
+    (journalEntries || []).forEach(function (j) {
+      if (!rpPosted(j)) return;
+      if (!rpIn(String(j.date || ""), RP.from, RP.to)) return;
+      const lines = (j.lines || []).filter(function (l) { return l && Number(l.accountId); });
+      if (!lines.length) return;
+      let cashNet = 0; const others = [];
+      lines.forEach(function (l) {
+        const amt = rpR((Number(l.debit) || 0) - (Number(l.credit) || 0));
+        if (cfIsCash(set, Number(l.accountId))) cashNet = rpR(cashNet + amt);
+        else others.push({ id: Number(l.accountId), amt: amt });
+      });
+      if (Math.abs(cashNet) < 0.005) return;
+      if (!others.length) { skipped++; return; }
+      const tot = others.reduce(function (s, o) { return rpR(s + o.amt); }, 0);
+      others.forEach(function (o) {
+        let eff = -o.amt;
+        if (Math.abs(rpR(tot + cashNet)) > 0.01 && Math.abs(tot) > 0.01) eff = rpR(eff * (-cashNet) / tot);
+        const k = cfClass(o.id) === "inv" ? inv : cfClass(o.id) === "fin" ? fin : op;
+        k[o.id] = rpR((k[o.id] || 0) + eff);
+      });
+      net = rpR(net + cashNet);
+    });
+    const rows = [];
+    const section = function (label, box) {
+      rows.push({ cls: "group", cells: [label, ""] });
+      const ids = Object.keys(box).filter(function (id) { return Math.abs(box[id]) > 0.004; })
+        .sort(function (x, y) { return rpCodeCmp(rpAccById(x) || { code: "?" }, rpAccById(y) || { code: "?" }); });
+      let sub = 0;
+      ids.forEach(function (id) {
+        const a = rpAccById(id);
+        sub = rpR(sub + box[id]);
+        rows.push({ cells: [(a ? String(a.code || "") + " — " + (a.nameAr || "") : "⚠️ حساب غير موجود في الدليل (رقم " + id + ")"), box[id]] });
+      });
+      if (!ids.length) rows.push({ cells: ["لا توجد حركة نقدية في الفترة", ""] });
+      rows.push({ cls: "sub", cells: ["صافي " + label, sub] });
+      return sub;
+    };
+    const sOp = section("الأنشطة التشغيلية", op);
+    const sInv = section("الأنشطة الاستثمارية", inv);
+    const sFin = section("الأنشطة التمويلية", fin);
+    const total = rpR(sOp + sInv + sFin);
+    const agg = rpAgg(RP.from, RP.to);
+    let open = 0;
+    Object.keys(agg).forEach(function (id) { if (cfIsCash(set, Number(id))) open = rpR(open + agg[id].od - agg[id].oc); });
+    const close = rpR(open + total);
+    rows.push({ cls: "total", cells: ["صافي التغير في النقدية", total] });
+    rows.push({ cells: ["رصيد النقدية أول الفترة (من القيود)", open] });
+    rows.push({ cls: "total", cells: ["رصيد النقدية آخر الفترة", close] });
+    let trTotal = 0, trCount = 0;
+    const trLinked = {};
+    (treasury || []).filter(function (t) { return t && !t.deleted; }).forEach(function (t) {
+      try { trTotal = rpR(trTotal + (typeof treasuryBalance === "function" ? treasuryBalance(t) : Number(t.balance) || 0)); trCount++; } catch (e) { }
+      try { if (typeof accForTreasuryAcc === "function") { const a = accForTreasuryAcc(t); if (a) trLinked[Number(a.id)] = true; } } catch (e) { }
+    });
+    const diff = trCount ? rpR(trTotal - close) : 0;
+    const unlinked = [];
+    Object.keys(agg).forEach(function (id) {
+      if (!cfIsCash(set, Number(id)) || trLinked[Number(id)]) return;
+      const e = agg[id], bal = rpR((e.od - e.oc) + (e.d - e.c));
+      if (Math.abs(bal) < 0.005) return;
+      const a = rpAccById(id);
+      unlinked.push((a ? String(a.code || "") + " — " + (a.nameAr || "") : "حساب " + id) + ": " + fmt(bal));
+    });
+    let note = "طريقة مباشرة من القيود المرحّلة: كل قيد فيه حركة على خزينة/بنك/محفظة اتوزّع على الحساب المقابل، والتصنيف من نوع الحساب — أصول ثابتة = استثماري، حقوق ملكية وقروض = تمويلي، والباقي (عملاء، موردين، مخزون، إيرادات، مصروفات، ضريبة) = تشغيلي.";
+    if (trCount && Math.abs(diff) >= 0.01) note += " رصيد الخزائن في شاشة الخزينة " + fmt(trTotal) + "، والفرق " + fmt(diff) + ".";
+    if (unlinked.length) note += " فيه أرصدة نقدية في الدليل على حسابات مش مربوطة بأي خزينة، فشاشة الخزينة ما بتعرضهاش: " + unlinked.join("، ") + ". الأرقام هنا من القيود، فهي مطابقة لميزان المراجعة.";
+    else if (trCount && Math.abs(diff) < 0.01) note += " رصيد الخزائن في شاشة الخزينة " + fmt(trTotal) + " — مطابق.";
+    if (skipped) note += " فيه " + skipped + " قيد فيه حركة خزينة من غير سطر مقابل — ما اتحسبش.";
+    return { key: "cf", title: "قائمة التدفقات النقدية", sheet: "التدفقات النقدية", head: ["البند", "المبلغ"], widths: [54, 18], numFrom: 1, rows: rows, ok: true, note: note };
+  }
+  function rpModel() { return RP.tab === "cf" ? rpModelCF() : RP.tab === "age" ? rpModelAGE() : RP.tab === "is" ? rpModelIS() : RP.tab === "st" ? rpModelST() : RP.tab === "vat" ? rpModelVAT() : rpModelTB(); }
 
   // ===== العرض =====
   function rpCellHtml(v, isNum) {
@@ -6721,7 +6821,7 @@ function saveSettings() {
     rpDefaults(); if (tab) RP.tab = tab;
     const old = document.getElementById("mAccRep"); if (old) old.remove();
     const ov = document.createElement("div"); ov.className = "modal-overlay"; ov.id = "mAccRep";
-    const tabs = [["tb", "⚖️ ميزان المراجعة"], ["is", "📈 قائمة الدخل"], ["st", "📒 كشف حساب"], ["vat", "🧾 إقرار الضريبة"], ["age", "⏳ أعمار الديون"]];
+    const tabs = [["tb", "⚖️ ميزان المراجعة"], ["is", "📈 قائمة الدخل"], ["st", "📒 كشف حساب"], ["vat", "🧾 إقرار الضريبة"], ["age", "⏳ أعمار الديون"], ["cf", "💵 التدفقات النقدية"]];
     ov.innerHTML = '<div class="modal" style="max-width:1000px;width:97%;max-height:92vh;overflow:auto">' +
       '<h3>📑 التقارير المحاسبية</h3>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">' + tabs.map((t) => '<button type="button" class="btn gray" data-rptab="' + t[0] + '">' + t[1] + "</button>").join("") + "</div>" +
