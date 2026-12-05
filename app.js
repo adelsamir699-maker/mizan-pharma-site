@@ -1046,6 +1046,7 @@
     if (keys.indexOf("accStatement") >= 0) { try { renderAccStatementView(); } catch (e) { } }
     if (keys.indexOf("glLedger") >= 0) { try { renderLedgerView("general"); } catch (e) { } }
     if (keys.indexOf("subLedger") >= 0) { try { renderLedgerView("sub"); } catch (e) { } }
+    if (keys.indexOf("balance") >= 0) { try { renderBalance(); } catch (e) { } }
   }
   window.mizanOnLazyReady = mizanOnLazyReady;
 
@@ -26435,7 +26436,21 @@ id: nextVoucherId(),
       " ج.م — الفرق " + fmt(Math.abs(ta - tl - te)) + " ج.م. تقدر تضبطه من شاشة القيود اليومية (➖ مصروفات / ➕ إيرادات / 🔁 تحويل / قيد يدوي).";
   }
 
+  // ⏳ بناء 381: القيود لسه بتنزل ⇒ مفيش أرقام ناقصة. نفس بوابة كشف الحساب (jrnStillLoading).
+  function balShowWaiting() {
+    ["#dgvBalAssets tbody", "#dgvBalLiab tbody", "#dgvBalEquity tbody"].forEach((sel) => {
+      const tb = $(sel);
+      if (tb) tb.innerHTML = '<tr><td colspan="2" class="bal-empty">' + JRN_WAIT_TEXT + '</td></tr>';
+    });
+    const r = $("#balResult");
+    if (r) { r.textContent = "⏳ مستني القيود توصل…"; r.className = "ft-total"; }
+    const n = $("#balFallbackNote");
+    if (n) { n.hidden = true; n.innerHTML = ""; }
+  }
   function renderBalance() {
+    // ⏳ بناء 381: القيود لسه بتنزل ⇒ ما نعرضش رقم ناقص (كان بيعرض مخزون 141 ألف ثم 335 ألف في نفس الجلسة)
+    if (jrnStillLoading()) { lazyHold("balance"); balShowWaiting(); return; }
+    lazyRelease("balance");
     const d = new Date();
     const p = (x) => String(x).padStart(2, "0");
     $("#balDate").textContent = p(d.getDate()) + "/" + p(d.getMonth() + 1) + "/" + d.getFullYear();
