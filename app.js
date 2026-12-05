@@ -6178,11 +6178,13 @@ function saveSettings() {
     const purToday = purchases.filter((p) => isToday(p.invoiceDate)).reduce((m, p) => m + (p.grandTotal || 0), 0) - retPurToday;
     const expToday = vouchers.filter((v) => v.type === "out" && isToday(v.date) && !isMoveVoucher(v)).reduce((m, v) => m + (v.amount || 0), 0);
     const revToday = vouchers.filter((v) => v.type === "in" && isToday(v.date) && !isMoveVoucher(v)).reduce((m, v) => m + (v.amount || 0), 0);
-    const treTotal = treasury.reduce((m, t) => m + (treasuryBalance(t) || 0), 0);
+    const kUnCash = cashUnlinkedTotal("cash"), kUnBank = cashUnlinkedTotal("bank"), kUnWallet = cashUnlinkedTotal("wallet");
+    const treTotal = treasury.reduce((m, t) => m + (treasuryBalance(t) || 0), 0) + kUnCash + kUnBank + kUnWallet;
     // 🧾 بناء 190 (طلب المالك 19/10): تفصيل أرصدة الأموال — النقدية لوحدها بغض النظر عن
     // المحافظ/إنستا باي، وكل واحد رصيد مستقل، والشيكات (لسه تحت التحصيل) سطر لوحده.
     const kSum = (ty) => Math.round(treasury.filter((t) => t.type === ty).reduce((m, t) => m + (Number(treasuryBalance(t)) || 0), 0) * 100) / 100;
-    const kCash = kSum("cash"), kBank = kSum("bank"), kWallet = kSum("wallet"), kInsta = kSum("instapay");
+    const r2u = (n) => Math.round((Number(n) || 0) * 100) / 100;
+    const kCash = r2u(kSum("cash") + kUnCash), kBank = r2u(kSum("bank") + kUnBank), kWallet = r2u(kSum("wallet") + kUnWallet), kInsta = kSum("instapay");
     const kChecks = Math.round((Array.isArray(checks) ? checks : [])
       .filter((c) => c && c.status === "pending" && c.direction !== "out")
       .reduce((m, c) => m + (Number(c.amount) || 0), 0) * 100) / 100;
@@ -6719,6 +6721,7 @@ function saveSettings() {
       try { trTotal = rpR(trTotal + (typeof treasuryBalance === "function" ? treasuryBalance(t) : Number(t.balance) || 0)); trCount++; } catch (e) { }
       try { if (typeof accForTreasuryAcc === "function") { const a = accForTreasuryAcc(t); if (a) trLinked[Number(a.id)] = true; } } catch (e) { }
     });
+    if (typeof cashUnlinkedTotal === "function") trTotal = rpR(trTotal + cashUnlinkedTotal("cash") + cashUnlinkedTotal("bank") + cashUnlinkedTotal("wallet"));
     const diff = trCount ? rpR(trTotal - close) : 0;
     const unlinked = [];
     Object.keys(agg).forEach(function (id) {
@@ -6728,12 +6731,12 @@ function saveSettings() {
       const a = rpAccById(id);
       unlinked.push((a ? String(a.code || "") + " — " + (a.nameAr || "") : "حساب " + id) + ": " + fmt(bal));
     });
-    let note = "طريقة مباشرة من القيود المرحّلة: كل قيد فيه حركة على خزينة/بنك/محفظة اتوزّع على الحساب المقابل، والتصنيف من نوع الحساب — أصول ثابتة = استثماري، حقوق ملكية وقروض = تمويلي، والباقي (عملاء، موردين، مخزون، إيرادات، مصروفات، ضريبة) = تشغيلي.";
+    let note = "المبلغ بالسالب معناه نقد خارج، وبالموجب معناه نقد داخل. طريقة مباشرة من القيود المرحّلة: كل قيد فيه حركة على خزينة/بنك/محفظة اتوزّع على الحساب المقابل، والتصنيف من نوع الحساب — أصول ثابتة = استثماري، حقوق ملكية وقروض = تمويلي، والباقي (عملاء، موردين، مخزون، إيرادات، مصروفات، ضريبة) = تشغيلي.";
     if (trCount && Math.abs(diff) >= 0.01) note += " رصيد الخزائن في شاشة الخزينة " + fmt(trTotal) + "، والفرق " + fmt(diff) + ".";
     if (unlinked.length) note += " فيه أرصدة نقدية في الدليل على حسابات مش مربوطة بأي خزينة، فشاشة الخزينة ما بتعرضهاش: " + unlinked.join("، ") + ". الأرقام هنا من القيود، فهي مطابقة لميزان المراجعة.";
     else if (trCount && Math.abs(diff) < 0.01) note += " رصيد الخزائن في شاشة الخزينة " + fmt(trTotal) + " — مطابق.";
     if (skipped) note += " فيه " + skipped + " قيد فيه حركة خزينة من غير سطر مقابل — ما اتحسبش.";
-    return { key: "cf", title: "قائمة التدفقات النقدية", sheet: "التدفقات النقدية", head: ["البند", "المبلغ"], widths: [54, 18], numFrom: 1, rows: rows, ok: true, note: note };
+    return { key: "cf", title: "قائمة التدفقات النقدية", sheet: "التدفقات النقدية", head: ["البند", "المبلغ (+ نقد داخل / − نقد خارج)"], widths: [54, 26], numFrom: 1, rows: rows, ok: true, note: note };
   }
   function rpModel() { return RP.tab === "cf" ? rpModelCF() : RP.tab === "age" ? rpModelAGE() : RP.tab === "is" ? rpModelIS() : RP.tab === "st" ? rpModelST() : RP.tab === "vat" ? rpModelVAT() : rpModelTB(); }
 
@@ -17074,6 +17077,14 @@ id: nextVoucherId(),
         tr.dataset.tid = t.id;
         tbody.appendChild(tr);
       });
+    const unAll = Math.round((cashUnlinkedTotal("cash") + cashUnlinkedTotal("bank") + cashUnlinkedTotal("wallet")) * 100) / 100;
+    if (Math.abs(unAll) > 0.004) {
+      const trU = document.createElement("tr");
+      trU.innerHTML = '<td hidden></td><td>أرصدة في الدليل على حسابات مش مربوطة بخزينة</td><td>من القيود</td><td>—</td>' +
+        '<td class="' + (unAll > 0 ? "balance-debit" : "balance-credit") + '">' + fmt(unAll) + ' ج.م</td>' +
+        amtTd(0, "in") + amtTd(0, "out") + '<td></td>';
+      tbody.appendChild(trU);
+    }
   }
 
   /* ================== 🧾 بناء 190 — تبويب الشيكات (رسم + ربط) ================== */
@@ -26120,8 +26131,8 @@ id: nextVoucherId(),
   const bsInGroup = (code, groups) => groups.some((g) => bsGroupMatches(code, g));
 
   // أوراق الدليل (من غير الحسابات الأب) لنوع معيّن داخل مجموعات الكود دي، مرتبة بالكود
-  function bsLeaves(type, groups, restGroups) {
-    const leaves = accounts.filter((a) => a.isActive && a.type === type && !bsHasChild(a) && !bsIsOperational(a));
+  function bsLeaves(type, groups, restGroups, skipRe) {
+    const leaves = accounts.filter((a) => a.isActive && a.type === type && !bsHasChild(a) && !bsIsOperational(a) && !(skipRe && skipRe.test(String(a.code || ""))));
     const hit = leaves.filter((a) => bsInGroup(String(a.code || ""), groups));
     if (restGroups) {
       // أي ورقة خارج الأقسام المعروفة تنزل في القسم الافتراضي عشان مافيش بند يضيع من القائمة
@@ -26160,6 +26171,54 @@ id: nextVoucherId(),
     return bsRound(total);
   }
 
+  // 🆕 بناء 392: حسابات نقدية عليها رصيد في الدليل ومفيش خزينة مربوطة بيها (حركة على الحساب الأب مثلًا)
+  function cashGroupPrefix(type) { return type === "cash" ? "1.1.1" : type === "bank" ? "1.1.2" : type === "wallet" ? "1.1.3" : ""; }
+  function cashUnlinkedAccounts(type) {
+    const pref = cashGroupPrefix(type);
+    if (!pref) return [];
+    const linked = {};
+    (treasury || []).forEach(function (t) {
+      if (!t || t.deleted) return;
+      try { const a = accForTreasuryAcc(t); if (a) linked[Number(a.id)] = 1; } catch (e) { }
+    });
+    const out = [];
+    (accounts || []).forEach(function (a) {
+      if (!a || a.isActive === false || a.type !== "asset") return;
+      if (linked[Number(a.id)]) return;
+      if (!bsInGroup(String(a.code || ""), [pref])) return;
+      const v = bsLedgerValue(a);
+      if (!v) return;
+      out.push({ a: a, v: v });
+    });
+    return out;
+  }
+  function cashUnlinkedTotal(type) { return bsRound(cashUnlinkedAccounts(type).reduce(function (m, x) { return m + x.v; }, 0)); }
+  function cashUnlinkedRows(type) {
+    return cashUnlinkedAccounts(type).map(function (x) { return [(x.a.nameAr || "") + " (" + (x.a.code || "") + ") — رصيد في الدليل مش مربوط بخزينة", x.v]; });
+  }
+  /* 🆕 بناء 392: حركة على حساب تجميعي (أب/مجموعة) ما بتوصلش لإجمالي مجموعتها.
+     بتظهر كسطر تحذيري فقط، وبدون أي تأثير على أي إجمالي أو ربح أو حقوق ملكية. */
+  function bsGroupAccountWarnings() {
+    const out = [];
+    (accounts || []).forEach(function (a) {
+      if (!a || a.isActive === false) return;
+      const c = String(a.code || "");
+      if (/^1\.1\.[123]($|\.)/.test(c)) return;
+      /* الحسابات اللي نوعها إيراد/مصروف بتتجمع بنوعها في الربح، فحركتها محسوبة أصلًا.
+         اللي بيسقط فعلًا: حساب تجميعي (group/?)، أو حساب أب في الأصول/الالتزامات/حقوق الملكية
+         (لأن بنود المركز المالي بتتبني من الأوراق فقط). */
+      const tp = String(a.type || "");
+      if (tp === "revenue" || tp === "expense") return;
+      const hasKids = bsHasChild(a);
+      if (tp === "asset" || tp === "liability" || tp === "equity") { if (!hasKids) return; }
+      else if (!hasKids) return;
+      let cur = 0;
+      try { cur = Number(accountCurrent(a)) || 0; } catch (e) { return; }
+      if (Math.abs(cur) < 0.005) return;
+      out.push(["⚠️ حركة على حساب تجميعي: " + c + " — " + (a.nameAr || "") + " — " + fmt(Math.abs(cur)) + (cur > 0 ? " مدين" : " دائن") + " — مش محسوبة في الإجماليات، راجعها", "", "text"]);
+    });
+    return out;
+  }
   // سند طرفه (المقابل) حساب حقوق ملكية = رأس مال/مسحوبات شريك ⇒ يُستثنى من معادلة الربح (ليس مصروفًا/إيرادًا)
   function voucherIsEquityCounterpart(v) {
     try {
@@ -26534,10 +26593,12 @@ id: nextVoucherId(),
       assets: [
         {
           key: "cur", title: "💵 أصول متداولة", short: "الأصول المتداولة",
-          rows: [["الصناديق النقدية", cash], ["البنوك والحسابات البنكية", bank], ["المحافظ الإلكترونية", wallet],
-            ["المخزون (بالتكلفة المرجحة)", invValue], ["مديونيات العملاء", custDebts],
-            ["شيكات تحت التحصيل (أوراق قبض)", kChecks],
-            ["ضريبة القيمة المضافة المستحقة لك عند مصلحة الضرائب", Math.max(-(taxLiability || 0), 0)]].concat(bsLeaves("asset", ["1.1", "1.2"], ["1.1", "1.2", "1.3", "1.4", "1.5", "1.6"]))
+          rows: [["الصناديق النقدية", cash], ["البنوك والحسابات البنكية", bank], ["المحافظ الإلكترونية", wallet]]
+            .concat(cashUnlinkedRows("cash")).concat(cashUnlinkedRows("bank")).concat(cashUnlinkedRows("wallet"))
+            .concat([["المخزون (بالتكلفة المرجحة)", invValue], ["مديونيات العملاء", custDebts],
+              ["شيكات تحت التحصيل (أوراق قبض)", kChecks],
+              ["ضريبة القيمة المضافة المستحقة لك عند مصلحة الضرائب", Math.max(-(taxLiability || 0), 0)]])
+            .concat(bsLeaves("asset", ["1.1", "1.2"], ["1.1", "1.2", "1.3", "1.4", "1.5", "1.6"], /^1\.1\.[123]($|\.)/))
         },
         {
           key: "fix", title: "🏗️ أصول غير متداولة (أراضٍ ومباني ومعدات وسيارات)" + (faFix.length ? " — من سجل الأصول" : ""), short: "الأصول غير المتداولة",
@@ -26563,7 +26624,7 @@ id: nextVoucherId(),
       equity: [
         {
           key: "eq", title: "🏧 حقوق الملكية", short: "حقوق الملكية",
-          rows: [["رأس المال", capital], ["الأرباح المحتجزة", retained], ["أرباح الدورة (محققة)", profits], ["مسحوبات الشركاء (خصم)", drawings]]
+          rows: [["رأس المال", capital], ["الأرباح المحتجزة", retained], ["أرباح الدورة (محققة)", profits], ["مسحوبات الشركاء (خصم)", drawings]].concat(bsGroupAccountWarnings())
         }
       ]
     };
@@ -26582,8 +26643,8 @@ id: nextVoucherId(),
     groups.forEach((g) => {
       addRow('<td colspan="2"><b>' + esc(g.title) + '</b></td>', "bal-group");
       if (!g.rows.length) addRow('<td colspan="2" class="bal-empty">' + esc(g.empty || "لا توجد بنود في هذا القسم") + '</td>');
-      g.rows.forEach((r) => addRow('<td>' + esc(r[0]) + '</td><td>' + fmt(r[1]) + '</td>'));
-      g.total = bsRound(g.rows.reduce((m, r) => m + r[1], 0));
+      g.rows.forEach((r) => addRow('<td>' + esc(r[0]) + '</td><td>' + (r[2] === "text" ? esc(String(r[1] || "")) : fmt(r[1])) + '</td>'));
+      g.total = bsRound(g.rows.reduce((m, r) => m + (r[2] === "text" ? 0 : (Number(r[1]) || 0)), 0));
       // لو القسم مجموعة واحدة، إجمالي المجموعة هو الإجمالي العام — سطر واحد كفاية
       if (groups.length > 1) addRow('<td>إجمالي ' + esc(g.short) + '</td><td><b>' + fmt(g.total) + '</b></td>', "bal-sub");
     });
