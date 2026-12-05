@@ -4,7 +4,7 @@
    بيختار ملف البيان manifest.json + ملف الحزمة (.tar.gz) اللي طلعوا من
    لوحة إدارة النسخة المكتبية (موقّعين بمفتاح المالك)، والبرنامج:
      ١) يتأكد إن الحزمة هي اللي البيان بيشاور عليها (الاسم + الحجم + البصمة SHA-256)
-     ٢) يدخل بحساب النشر (updates@mizan-adel.app) — مفتاح anon بس، مفيش service key في الصفحة
+     ٢) يدخل بحساب المالك بنفس اسم المستخدم بتاع الدخول العادي (مثال: adel) — مفتاح anon بس، مفيش service key في الصفحة
      ٣) يرفع الحزمة الأول وبعدها البيان (علشان العنوان ما يشاورش على ملف لسه ما وصلش)
      ٤) يقرأ البيان من العنوان العام ويتأكد إن اللي اترفع هو اللي في إيده
    التوقيع نفسه بيتفحص على جهاز العميل بمفتاح المالك العام — أي حزمة مش موقّعة بتترفض هناك.
@@ -76,11 +76,17 @@
   function forget() {
     try { root.localStorage.removeItem(CFG.lsRefresh); } catch (e) { }
   }
+  /* اسم المستخدم زي الدخول العادي: adel ← adel@mizan.app */
+  function toEmail(u) {
+    u = String(u == null ? "" : u).trim().toLowerCase();
+    if (!u) return "";
+    return u.indexOf("@") >= 0 ? u : u + "@mizan.app";
+  }
   function signIn(email, password) {
-    return postJson(CFG.url + "/auth/v1/token?grant_type=password", { email: email, password: password })
+    return postJson(CFG.url + "/auth/v1/token?grant_type=password", { email: toEmail(email), password: password })
       .then(function (r) {
         if (!r.ok || !r.json || !r.json.access_token) { forget(); return { ok: false, reason: authFail(r) }; }
-        remember(r.json, email);
+        remember(r.json, toEmail(email));
         return { ok: true, token: r.json.access_token };
       });
   }
@@ -256,6 +262,7 @@
     name_mismatch: "ملف الحزمة اللي اخترته مش هو اللي البيان بيشاور عليه",
     size_mismatch: "حجم ملف الحزمة مختلف عن اللي في البيان",
     hash_mismatch: "بصمة ملف الحزمة مختلفة عن البيان — الملف ناقص أو اتغيّر",
+    need_user: "اكتب اسم المستخدم بتاعك (adel)",
     need_password: "اكتب كلمة مرور حساب النشر",
     no_session: "اكتب كلمة مرور حساب النشر",
     net_failed: "الشبكة قطعت — جرّب تاني",
@@ -290,6 +297,7 @@
       var emailEl = el("updEmail"), passEl = el("updPass");
       var email = emailEl && emailEl.value ? emailEl.value.trim() : "";
       var pass = passEl && passEl.value ? passEl.value : "";
+      if (!email) { say(why({ reason: "need_user" }), "bad"); return; }
       publish({
         env: picked.env, envText: picked.envText, file: picked.file, email: email, password: pass,
         onProgress: function (stage, pct, prefix) {
@@ -309,7 +317,13 @@
     if (c) c.addEventListener("click", doCheck);
     if (p) p.addEventListener("click", doPublish);
     var em = el("updEmail");
-    if (em) { try { var s = root.localStorage.getItem(CFG.lsEmail); if (s) em.value = s; } catch (e) { } }
+    if (em) {
+      try {
+        var s = root.localStorage.getItem(CFG.lsEmail);
+        /* أي حساب نشر قديم مؤقت (updates@mizan-adel.app) مايتحطش — الحساب بقى حساب المالك */
+        if (s && !/@mizan-adel\.app$/.test(s)) em.value = s;
+      } catch (e) { }
+    }
     var tabs = root.document.querySelectorAll('#setTabs .tab-btn');
     for (var i = 0; i < tabs.length; i++) {
       (function (t) {
