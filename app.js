@@ -26308,13 +26308,22 @@ id: nextVoucherId(),
     printSection(sec);
   }
 
+  /* 🆕 G3: البنود اللي بترجع للرصيد المخزّن لأن حسابها مش موجود في الشجرة.
+     الأرقام زي ما هي بالحرف — الفرق إن السقوط بقى ظاهر على الشاشة بدل ما يكون صامت. */
+  let bsFallbacks = [];
+  function bsFallbackValue(acc, label, calc) {
+    if (acc) return bsLedgerValue(acc);
+    bsFallbacks.push(label);
+    return calc();
+  }
   function balanceSheetData() {
+    bsFallbacks = [];
     // 🆕 بناء 313: نفس مصدر الدليل لكل البنود النقدية/المديونيات — لا خزائن منفصلة ولا كاش قديم.
     const cash = bsTreasuryValue("cash");
     const bank = bsTreasuryValue("bank");
     const wallet = bsTreasuryValue("wallet");
     const custAcc = bsAccByRole(["1.1.5"], ["مديونيات العملاء"]);
-    const custDebts = custAcc ? bsLedgerValue(custAcc) : bsRound(customers.reduce((m, c) => m + Math.max(c.currentBalance || 0, 0), 0));
+    const custDebts = bsFallbackValue(custAcc, "مديونيات العملاء (1.1.5)", () => bsRound(customers.reduce((m, c) => m + Math.max(c.currentBalance || 0, 0), 0)));
     /* 🆕 بناء 264 — البضاعة المحمّلة على سيارة مندوب **مش مخزون**، هي ذمة على المندوب (1.1.6).
        قيد التحميل بينقلها من «1.1.4 المخزون» إلى «1.1.6 ذمم مناديب البيع» بالتكلفة المجمَّدة،
        فلو حسبناها في بند المخزون كمان بتتعدّ مرتين ويطلع المركز المالي غير متوازن بقيمتها.
@@ -26323,9 +26332,9 @@ id: nextVoucherId(),
        المجمَّدة اللي اترحّلت (vanReturnedCost) ⇒ بند المخزون + بند ذمم المناديب = القيمة الحقيقية. */
     const vanGoods = (typeof vanCustodyGoodsCost === "function") ? vanCustodyGoodsCost() : 0;
     const invAcc = bsAccByRole(["1.1.4"], ["المخزون"]);
-    const invValue = invAcc ? bsLedgerValue(invAcc) : bsRound(products.reduce((m, pr) => m + (pr.qty || 0) * avgPriceOf(pr), 0) - vanGoods);
+    const invValue = bsFallbackValue(invAcc, "المخزون (1.1.4)", () => bsRound(products.reduce((m, pr) => m + (pr.qty || 0) * avgPriceOf(pr), 0) - vanGoods));
     const suppAcc = bsAccByRole(["2.1.1"], ["مستحقات الموردين"]);
-    const suppDebts = suppAcc ? bsLedgerValue(suppAcc) : bsRound(suppliers.reduce((m, s) => m + Math.max(s.currentBalance || 0, 0), 0));
+    const suppDebts = bsFallbackValue(suppAcc, "مستحقات الموردين (2.1.1)", () => bsRound(suppliers.reduce((m, s) => m + Math.max(s.currentBalance || 0, 0), 0)));
     // 🧾 بناء 223: حساب إجمالي أوراق القبض (شيكات العملاء المعلقة) وأوراق الدفع (شيكات الموردين المعلقة)
     const kChecks = bsRound(checksPendingTotalOf(null, "customer"));
     const suppChecks = bsRound(checksPendingTotalOf(null, "supplier"));
@@ -26436,6 +26445,16 @@ id: nextVoucherId(),
     const tl = fillBalTable("#dgvBalLiab tbody", bs.liabs, "إجمالي الالتزامات");
     const te = fillBalTable("#dgvBalEquity tbody", bs.equity, "إجمالي حقوق الملكية");
 
+    const bsNote = $("#balFallbackNote");
+    if (bsNote) {
+      if (bsFallbacks.length) {
+        bsNote.innerHTML = "\u26a0\ufe0f \u062a\u0646\u0628\u064a\u0647: \u0628\u0646\u0648\u062f \u0627\u062a\u062d\u0633\u0628\u062a \u0645\u0646 \u0627\u0644\u0623\u0631\u0635\u062f\u0629 \u0627\u0644\u0645\u062e\u0632\u0651\u0646\u0629 \u0645\u0634 \u0645\u0646 \u062f\u0644\u064a\u0644 \u0627\u0644\u062d\u0633\u0627\u0628\u0627\u062a (\u0627\u0644\u062d\u0633\u0627\u0628 \u0645\u0634 \u0645\u0648\u062c\u0648\u062f \u0641\u064a \u0627\u0644\u0634\u062c\u0631\u0629): " + esc(bsFallbacks.join("\u060c ")) + ". \u0631\u0627\u062c\u0639 \u0634\u062c\u0631\u0629 \u0627\u0644\u062d\u0633\u0627\u0628\u0627\u062a \u0642\u0628\u0644 \u0645\u0627 \u062a\u0639\u062a\u0645\u062f \u0627\u0644\u0631\u0642\u0645.";
+        bsNote.hidden = false;
+      } else {
+        bsNote.hidden = true;
+        bsNote.innerHTML = "";
+      }
+    }
     $("#balResult").textContent = balFormulaText(ta, tl, te);
     $("#balResult").className = "ft-total " + (Math.abs(ta - (tl + te)) < 0.01 ? "balance-credit" : "balance-debit");
   }
