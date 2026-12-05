@@ -3594,7 +3594,9 @@
      مش من قيمة رجوع flush)، ولو لسه فيه معلّق: مافيش توست كدّاب — الشريط الهادي هو اللي بيعلن. */
   function pushInvoiceSettled(kind) {
     const names = ["sales", "purchases", "treasury", "customer_txs", "supplier_txs",
-      "journal_entries", "vouchers", "checks"];
+      "journal_entries", "vouchers", "checks",
+    // 🔍 جديد: «مطابقة الأرصدة» — لنفس القائمة (من غيرها الزرار يرمي «قيد التطوير»).
+    "ledgerAudit"];
     const pending = function () {
       let n = 0;
       names.forEach(function (nm) {
@@ -5405,6 +5407,8 @@ function saveSettings() {
     // 🆕 بناء 266: لوحة التحكم + المستخدمون + سجل العمليات = صاحب المؤسسة/المالك فقط.
     // (حتى لو فُعّلت للحساب بالغلط، البوابة دي هي الحقيقة الوحيدة.)
     if (name === "dashboard" || name === "users" || name === "audit") return isCompanyOwnerAcct();
+    // جديد: مطابقة الأرصدة — شاشة قراءة فقط لصاحب المؤسسة/المالك وحده
+    if (name === "ledgerAudit") return isCompanyOwnerAcct();
     // 🆕 بناء 266: شاشة إنشاء فاتورة مبيعات = بيت كل الأعضاء ومفتوحة دائمًا.
     /* 🚚 بناء 274 (طلب المالك بالحرف: «شاشة مندوب المبيعات عايزها تكون هي شاشة بيع الموبايل
        العادية بتاعة البرنامج»): شاشة البيع **مفتوحة للمندوب** كذلك — بس مخزنه المثبّت هو
@@ -6047,6 +6051,7 @@ function saveSettings() {
     if (name === "reports") renderReports();
     if (name === "users") renderUsers();
     if (name === "audit") renderAudit();
+    if (name === "ledgerAudit") renderLedgerAudit();   // جديد: مطابقة الأرصدة (قراءة فقط)
     if (name === "settings") loadSettingsForm();
     if (name === "clientSettings") { loadClientSettingsForm(); try { renderNbBox(); } catch (e) { } try { renderCwBox(); } catch (e) { } }
     // 🆕 بناء 119: كان الشرط بيقرأ window.refreshPresenceCard (محدّتش معروفة) ⇒ السطر
@@ -21844,6 +21849,106 @@ id: nextVoucherId(),
     }
   }
 
+  /* ===== 🆕 مطابقة الأرصدة: المخزّن مقابل دفتر الأستاذ — قراءة فقط =====
+     الشاشة دي بتقارن رقمين موجودين أصلًا: الرصيد المخزّن في الملفات، ورصيد الدفتر
+     المحسوب من سطور القيود (accountCurrent). **ما بتكتبش أي حاجة**: مفيش recalculate
+     ولا persist ولا ترحيل ولا تعديل رصيد. أي فرق بيتعرض للمالك وهو اللي يقرر. */
+  function ledgerAuditPartyAccount(kind) {
+    const code = kind === "customer" ? "1.1.5" : "2.1.1";
+    const a = (accounts || []).find((x) => x && String(x.code || "").trim() === code);
+    return a ? { acc: a, value: round2(accountCurrent(a)) } : null;
+  }
+  function ledgerAuditRows() {
+    const out = { accs: [], parties: [], accBad: 0, partyBad: 0, accAbs: 0, partyAbs: 0, accsChecked: 0, partiesChecked: 0, skipped: [] };
+    (accounts || []).forEach((a) => {
+      if (!a || a.type === "group" || a.id == null) return;
+      if (a.balance == null || !Number.isFinite(Number(a.balance))) return;
+      const stored = round2(Number(a.balance));
+      const ledger = round2(accountCurrent(a));
+      const diff = round2(stored - ledger);
+      out.accsChecked++;
+      if (Math.abs(diff) > 0.005) { out.accBad++; out.accAbs = round2(out.accAbs + Math.abs(diff)); }
+      out.accs.push({ code: String(a.code || ""), name: String(a.nameAr || a.name || ""), type: accountTypeName(a.type), stored: stored, ledger: ledger, diff: diff });
+    });
+    const sets = [
+      { kind: "عميل", list: customers, rows: txs, idField: "customerId", ready: bigDataLoaded("customer_txs") },
+      { kind: "مورد", list: suppliers, rows: supplierTxs, idField: "supplierId", ready: bigDataLoaded("supplier_txs") }
+    ];
+    sets.forEach((ps) => {
+      if (!ps.ready) { out.skipped.push(ps.kind); return; }
+      (ps.list || []).forEach((p) => {
+        if (!p) return;
+        const pTxs = (ps.rows || []).filter((t) => Number(t[ps.idField]) === Number(p.id));
+        const hasOpeningTx = pTxs.some(isPartyOpeningTx);
+        let bal = 0;
+        const ob = Number(p.openingBalance) || 0;
+        if (!hasOpeningTx && ob !== 0) bal += ob;
+        pTxs.forEach((t) => { bal += (Number(t.debit) || 0) - (Number(t.credit) || 0); });
+        const fromTx = round2(bal);
+        const stored = round2(Number(p.currentBalance) || 0);
+        const diff = round2(stored - fromTx);
+        out.partiesChecked++;
+        if (Math.abs(diff) > 0.005) { out.partyBad++; out.partyAbs = round2(out.partyAbs + Math.abs(diff)); }
+        out.parties.push({ kind: ps.kind, name: String(p.name || p.nameAr || p.customerName || p.supplierName || ""), stored: stored, fromTx: fromTx, diff: diff });
+      });
+    });
+    return out;
+  }
+  function renderLedgerAudit() {
+    const tbA = $("#dgvLedgerAuditAcc tbody");
+    const tbP = $("#dgvLedgerAuditParty tbody");
+    const sm = $("#ledgerAuditSummary");
+    if (!tbA || !tbP) return;
+    const r = ledgerAuditRows();
+    tbA.innerHTML = "";
+    r.accs.slice().sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff)).forEach((row) => {
+      const bad = Math.abs(row.diff) > 0.005;
+      const tr = document.createElement("tr");
+      if (bad) tr.style.background = "#fff4e5";
+      tr.innerHTML = "<td>" + esc(row.code) + "</td><td>" + esc(row.name) + "</td><td>" + esc(row.type) + "</td>" +
+        '<td dir="ltr">' + fmt(row.stored) + "</td>" +
+        '<td dir="ltr">' + fmt(row.ledger) + "</td>" +
+        '<td dir="ltr">' + (bad ? (row.diff > 0 ? "+" : "") + fmt(row.diff) + " ⚠️" : "0.00 ✅") + "</td>";
+      tbA.appendChild(tr);
+    });
+    tbP.innerHTML = "";
+    r.parties.slice().sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff)).forEach((row) => {
+      const bad = Math.abs(row.diff) > 0.005;
+      const tr = document.createElement("tr");
+      if (bad) tr.style.background = "#fff4e5";
+      tr.innerHTML = "<td>" + esc(row.kind) + "</td><td>" + esc(row.name) + "</td>" +
+        '<td dir="ltr">' + fmt(row.stored) + "</td>" +
+        '<td dir="ltr">' + fmt(row.fromTx) + "</td>" +
+        '<td dir="ltr">' + (bad ? (row.diff > 0 ? "+" : "") + fmt(row.diff) + " ⚠️" : "0.00 ✅") + "</td>";
+      tbP.appendChild(tr);
+    });
+    if (sm) {
+      const custAcc = ledgerAuditPartyAccount("customer");
+      const suppAcc = ledgerAuditPartyAccount("supplier");
+      const line = (t, bad, abs) => t + (bad ? " — <b>" + bad + "</b> فرق ⚠️ (مجموع الفروق " + fmt(abs) + ")" : " — كله مطابق ✅");
+      // 🆕 المقارنة اللي بتهم المالك: مجموع أرصدة الأطراف المخزّنة مقابل رصيد حسابها في الدفتر
+      const sumStored = (kind) => round2(r.parties.filter((x) => x.kind === kind).reduce((m, x) => m + (Number(x.stored) || 0), 0));
+      const custSum = sumStored("عميل");
+      const suppSum = sumStored("مورد");
+      const crossLine = (label, stored, ledger, sign) => {
+        if (ledger == null) return "";
+        const lv = round2(ledger * sign);
+        const d = round2(stored - lv);
+        const bad = Math.abs(d) > 0.005;
+        return "<div>" + label + ": المخزّن " + fmt(stored) + " — الدفتر " + fmt(lv) +
+          (bad ? " — <b>فرق " + fmt(d) + " ⚠️</b>" : " — مطابق ✅") + "</div>";
+      };
+      const custX = custAcc ? crossLine("📗 إجمالي أرصدة العملاء (1.1.5)", custSum, custAcc.value, 1) : "";
+      const suppX = suppAcc ? crossLine("📗 إجمالي أرصدة الموردين (2.1.1)", suppSum, suppAcc.value, -1) : "";
+      sm.innerHTML =
+        "<div>🔒 قراءة فقط: الشاشة دي ما بتعدّلش أي رصيد ولا بترحّل أي قيد.</div>" +
+        "<div>💰 الحسابات: " + line("تم فحص " + r.accsChecked + " حساب", r.accBad, r.accAbs) + "</div>" +
+        "<div>👥 الأطراف: " + line("تم فحص " + r.partiesChecked + " طرف", r.partyBad, r.partyAbs) + "</div>" +
+        (r.skipped.length ? "<div>⏳ حركات " + esc(r.skipped.join(" و")) + " لسه ما نزلتش من السحابة — الأرقام ناقصة، استنى التحميل وجرّب تاني.</div>" : "") +
+        custX + suppX;
+    }
+  }
+
   function renderAccounts() {
     const tbody = $("#dgvAccounts tbody");
     tbody.innerHTML = "";
@@ -30428,6 +30533,10 @@ id: nextVoucherId(),
     /* ---- سجل العمليات ---- */
     $("#txtAuditSearch").addEventListener("input", renderAudit);
     $("#btnExportAudit").addEventListener("click", exportAudit);
+
+    /* ---- مطابقة الأرصدة (قراءة فقط) ---- */
+    const btnLedgerAudit = $("#btnLedgerAuditRefresh");
+    if (btnLedgerAudit) btnLedgerAudit.addEventListener("click", renderLedgerAudit);
 
     /* ---- الإعدادات ---- */
     $("#btnSaveSettings").addEventListener("click", saveSettingsForm);
