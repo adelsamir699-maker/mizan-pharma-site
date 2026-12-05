@@ -15,7 +15,8 @@
   var CFG = {
     url: "https://osjbbccckonfzhtjwsre.supabase.co",
     bucket: "mizan-updates",
-    anon: (root.MIZAN_CONFIG && root.MIZAN_CONFIG.anon) || "sb_publishable_u9qhTfK7EFDnqPnnbFpP_Q_1fLHkIIb",
+    /* مشروع التحديثات ثابت ومستقل عن مشروع بيانات البرنامج — فارما مشروع تاني خالص */
+    anon: "sb_publishable_u9qhTfK7EFDnqPnnbFpP_Q_1fLHkIIb",
     lsRefresh: "mizan_upd_refresh_v1",
     lsEmail: "mizan_upd_email_v1"
   };
