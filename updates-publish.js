@@ -104,8 +104,9 @@
     });
   }
 
+  function encPath(name) { return String(name).split("/").map(encodeURIComponent).join("/"); }
   function putObject(token, name, blob, type, onProgress) {
-    var url = CFG.url + "/storage/v1/object/" + CFG.bucket + "/" + encodeURIComponent(name);
+    var url = CFG.url + "/storage/v1/object/" + CFG.bucket + "/" + encPath(name);
     var headers = { "apikey": CFG.anon, "Authorization": "Bearer " + token, "x-upsert": "true", "Content-Type": type };
     if (typeof root.XMLHttpRequest === "function") {
       return new Promise(function (resolve) {
@@ -133,9 +134,15 @@
     });
   }
 
-  function publicUrl(name) { return CFG.url + "/storage/v1/object/public/" + CFG.bucket + "/" + encodeURIComponent(name); }
-  function currentPublished() {
-    return root.fetch(publicUrl("manifest.json") + "?t=" + Date.now(), { cache: "no-store" })
+  function publicUrl(name) { return CFG.url + "/storage/v1/object/public/" + CFG.bucket + "/" + encPath(name); }
+  /* مجلد كل منتج جوه البكت: mizan/ و pharma/ — وميزان كمان بيتكتب في الجذر (root)
+     علشان النسخ اللي اتسلّمت قبل التقسيم (بتقرأ manifest.json من الجذر) تفضل تلاقي تحديثها. */
+  function targets(product) {
+    return product === "pharma" ? ["pharma/"] : ["mizan/", ""];
+  }
+  function currentPublished(prefix) {
+    var pre = prefix === undefined ? "" : String(prefix);
+    return root.fetch(publicUrl(pre + "manifest.json") + "?t=" + Date.now(), { cache: "no-store" })
       .then(function (r) {
         if (r.status === 400 || r.status === 404) return { ok: true, none: true };
         if (!r.ok) return { ok: false, reason: "http_" + r.status };
@@ -156,22 +163,35 @@
       if (!c.ok) return { ok: false, step: "check", reason: c.reason, want: c.want, got: c.got };
       return getToken(o.email, o.password).then(function (t) {
         if (!t.ok) return { ok: false, step: "auth", reason: t.reason };
-        return putObject(t.token, env.manifest.file, file, "application/gzip", function (p) {
-          if (o.onProgress) o.onProgress("payload", p);
-        }).then(function (u1) {
-          if (!u1.ok) return { ok: false, step: "upload_package", reason: u1.reason };
-          if (o.onProgress) o.onProgress("manifest", 0);
-          var blob = new root.Blob([o.envText], { type: "application/json" });
-          return putObject(t.token, "manifest.json", blob, "application/json", function (p) {
-            if (o.onProgress) o.onProgress("manifest", p);
-          }).then(function (u2) {
-            if (!u2.ok) return { ok: false, step: "upload_manifest", reason: u2.reason };
-            return currentPublished().then(function (v) {
-              if (!v.ok || v.none || !v.manifest || String(v.manifest.sha256).toLowerCase() !== String(env.manifest.sha256).toLowerCase()) {
-                return { ok: false, step: "verify", reason: (v && v.reason) || "readback_mismatch" };
-              }
-              return { ok: true, version: env.manifest.version, file: env.manifest.file, sha256: env.manifest.sha256, url: publicUrl("manifest.json") };
+        var pre = targets(env.manifest.product);
+        var blob = new root.Blob([o.envText], { type: "application/json" });
+        /* كل مجلد: الحزمة الأول وبعدها البيان — والجذر (لميزان) آخر واحد علشان العنوان
+           ما يشاورش على حزمة لسه ما وصلتش لو حصل قطع في النص */
+        var chain = Promise.resolve({ ok: true });
+        pre.forEach(function (prefix) {
+          chain = chain.then(function (prev) {
+            if (!prev.ok) return prev;
+            if (o.onProgress) o.onProgress("payload", 0, prefix);
+            return putObject(t.token, prefix + env.manifest.file, file, "application/gzip", function (p) {
+              if (o.onProgress) o.onProgress("payload", p, prefix);
+            }).then(function (u1) {
+              if (!u1.ok) return { ok: false, step: "upload_package", reason: u1.reason, prefix: prefix };
+              return putObject(t.token, prefix + "manifest.json", blob, "application/json", function (p) {
+                if (o.onProgress) o.onProgress("manifest", p, prefix);
+              }).then(function (u2) {
+                if (!u2.ok) return { ok: false, step: "upload_manifest", reason: u2.reason, prefix: prefix };
+                return { ok: true };
+              });
             });
+          });
+        });
+        return chain.then(function (r) {
+          if (!r.ok) return r;
+          return currentPublished(pre[0]).then(function (v) {
+            if (!v.ok || v.none || !v.manifest || String(v.manifest.sha256).toLowerCase() !== String(env.manifest.sha256).toLowerCase()) {
+              return { ok: false, step: "verify", reason: (v && v.reason) || "readback_mismatch" };
+            }
+            return { ok: true, version: env.manifest.version, product: env.manifest.product, file: env.manifest.file, sha256: env.manifest.sha256, url: publicUrl(pre[0] + "manifest.json") };
           });
         });
       });
@@ -181,7 +201,8 @@
   root.MizanPublish = {
     CFG: CFG, parseEnvelope: parseEnvelope, checkPair: checkPair, cmpVer: cmpVer,
     signIn: signIn, refreshSession: refreshSession, getToken: getToken,
-    publish: publish, currentPublished: currentPublished, publicUrl: publicUrl, forget: forget
+    publish: publish, currentPublished: currentPublished, publicUrl: publicUrl, forget: forget,
+    targets: targets, encPath: encPath
   };
 
   /* ---------------- واجهة التبويب (لو موجودة في الصفحة) ---------------- */
@@ -194,15 +215,20 @@
     b.style.color = kind === "bad" ? "#B91C1C" : kind === "good" ? "#047857" : "";
     b.style.fontWeight = kind ? "700" : "";
   }
+  function lineFor(label, prefix) {
+    return currentPublished(prefix).then(function (r) {
+      if (!r.ok) return label + ": مش قادر أقرأ (" + r.reason + ")";
+      if (r.none) return label + ": مافيش تحديث منشور";
+      var m = r.manifest;
+      return label + ": إصدار " + m.version + " — " + m.file + " (" + (Math.round(Number(m.size) / 1048576 * 10) / 10) + " م.ب)";
+    });
+  }
   function cloudState() {
     var b = el("updCloudState");
     if (!b) return;
     b.textContent = "… جاري القراءة";
-    currentPublished().then(function (r) {
-      if (!r.ok) { b.textContent = "مش قادر أقرأ العنوان العام (" + r.reason + ")"; return; }
-      if (r.none) { b.textContent = "مافيش تحديث منشور لحد الآن"; return; }
-      var m = r.manifest;
-      b.textContent = "المنشور حاليًا: إصدار " + m.version + " — " + m.file + " (" + (Math.round(Number(m.size) / 1048576 * 10) / 10) + " م.ب)";
+    Promise.all([lineFor("ميزان المكتبي", "mizan/"), lineFor("ميزان فارما", "pharma/")]).then(function (lines) {
+      b.textContent = lines.join(" • ");
     });
   }
   var picked = { env: null, envText: "", file: null };
@@ -248,7 +274,7 @@
         if (!c.ok) { say(why(c), "bad"); return null; }
         var m = p.manifest;
         say("الحزمة سليمة ومطابقة للبيان: إصدار " + m.version + " — " + m.file + " — " + (Math.round(Number(m.size) / 1048576 * 10) / 10) + " م.ب", "good");
-        return currentPublished().then(function (v) {
+        return currentPublished(targets(m.product)[0]).then(function (v) {
           if (v.ok && !v.none && v.manifest && cmpVer(m.version, v.manifest.version) <= 0) {
             say("تحذير: الإصدار " + m.version + " مش أعلى من المنشور (" + v.manifest.version + ") — العملاء مش هيتحدّثوا", "bad");
           }
@@ -266,13 +292,14 @@
       var pass = passEl && passEl.value ? passEl.value : "";
       publish({
         env: picked.env, envText: picked.envText, file: picked.file, email: email, password: pass,
-        onProgress: function (stage, pct) {
-          say(stage === "payload" ? "… رفع الحزمة " + pct + "%" : "… رفع البيان " + pct + "%");
+        onProgress: function (stage, pct, prefix) {
+          var where = prefix ? " (" + (prefix || "الجذر") + ")" : "";
+          say((stage === "payload" ? "… رفع الحزمة " : "… رفع البيان ") + pct + "%" + where);
         }
       }).then(function (r) {
         if (!r.ok) { say(why(r) + (r.step ? " [" + r.step + "]" : ""), "bad"); return; }
         if (passEl) passEl.value = "";
-        say("تم النشر ✅ إصدار " + r.version + " — " + r.file + " — البصمة " + String(r.sha256).slice(0, 12) + "… — العملاء هيشوفوه في أول فتحة للبرنامج", "good");
+        say("تم النشر ✅ " + (r.product === "pharma" ? "فارما" : "ميزان المكتبي") + " إصدار " + r.version + " — " + r.file + " — البصمة " + String(r.sha256).slice(0, 12) + "… — العملاء هيشوفوه في أول فتحة للبرنامج", "good");
         cloudState();
       });
     }).catch(function (x) { say("خطأ: " + ((x && x.message) || x), "bad"); });
