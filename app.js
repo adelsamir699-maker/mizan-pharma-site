@@ -1047,6 +1047,7 @@
     if (keys.indexOf("glLedger") >= 0) { try { renderLedgerView("general"); } catch (e) { } }
     if (keys.indexOf("subLedger") >= 0) { try { renderLedgerView("sub"); } catch (e) { } }
     if (keys.indexOf("balance") >= 0) { try { renderBalance(); } catch (e) { } }
+    if (keys.indexOf("accReports") >= 0) { try { rpRender(); } catch (e) { } }
   }
   window.mizanOnLazyReady = mizanOnLazyReady;
 
@@ -6601,6 +6602,16 @@ function saveSettings() {
   }
   function rpRender() {
     const ov = document.getElementById("mAccRep"); if (!ov) return;
+    // ⏳ بناء 383: التقارير المحاسبية (ميزان المراجعة/الدخل/الكشف/الإقرار) بتقرا القيود — قبل ما تنزل الأرقام ناقصة
+    if (jrnStillLoading()) {
+      lazyHold("accReports");
+      const t0 = ov.querySelector("#rpTitle"); if (t0) t0.textContent = "📑 التقارير المحاسبية — " + rpPeriodLabel();
+      const b0 = ov.querySelector("#rpBody"); if (b0) b0.innerHTML = '<div class="bal-empty">' + JRN_WAIT_TEXT + '</div>';
+      const n0 = ov.querySelector("#rpNote"); if (n0) { n0.textContent = "⏳ مستني القيود توصل…"; n0.style.color = "#666"; }
+      RP.last = null;
+      return;
+    }
+    lazyRelease("accReports");
     ov.querySelectorAll("[data-rptab]").forEach((b) => { b.style.outline = b.getAttribute("data-rptab") === RP.tab ? "2px solid #d4af37" : "none"; });
     const stBox = ov.querySelector("#rpAccBox"); if (stBox) stBox.hidden = RP.tab !== "st";
     let m;
@@ -6612,6 +6623,7 @@ function saveSettings() {
   }
   function rpOrg() { try { return invOrgName(); } catch (e) { return (settings && settings.orgName) || "المؤسسة"; } }
   function rpPrint() {
+    if (jrnStillLoading()) { toast("⏳ قيودك لسه بتنزل من السحابة — استنى ثواني وجرّب الطباعة تاني.", "warning"); return; }
     const m = RP.last || rpModel();
     const html = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>' + esc(m.title) + '</title><style>' +
       'body{font-family:Tahoma,Arial,sans-serif;margin:18px;color:#111}h2,h3{margin:2px 0;text-align:center}.sub{text-align:center;color:#444;margin-bottom:10px;font-size:13px}' +
@@ -6626,6 +6638,7 @@ function saveSettings() {
     try { addActivity("طباعة تقرير محاسبي", m.title + " — " + rpPeriodLabel()); } catch (e) { }
   }
   async function rpExcel() {
+    if (jrnStillLoading()) { toast("⏳ قيودك لسه بتنزل من السحابة — استنى ثواني وجرّب التصدير تاني.", "warning"); return; }
     const m = RP.last || rpModel();
     if (!(window.ExcelJS && window.ExcelJS.Workbook)) { toast("مكتبة Excel لسه ما اتحمّلتش — جرّب كمان لحظة.", "warning"); return; }
     const wb = new ExcelJS.Workbook();
