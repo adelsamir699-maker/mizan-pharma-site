@@ -11,7 +11,7 @@
   <script>
     // المصدر الوحيد للنسخة: عدّل هنا بس
     window.MIZAN_VERSION = "1.0.0-pharma"; // رقم منتج «ميزان فارما» (داخلي)
-    window.MIZAN_BUILD = 49;                // 🔴 رقم التحديث — **اللي يشوفه العميل على الشاشة**، وبيتزيد كل نشر
+    window.MIZAN_BUILD = 74;                // 🔴 رقم التحديث — **اللي يشوفه العميل على الشاشة**، وبيتزيد كل نشر
     window.MIZAN_LABEL = "2.9";      // 🏷️ النسخة المعروضة للعميل (2.0 مع نشر المظهر الجديد، بعدها 2.1 و2.2 …) — رقم البناء فوق يفضل داخلي للكاش/SW
 
     /* 🆕 بناء 185: تنظيف الكاش القديم تلقائيًا أول ما البرنامج يفتح — بلا مسّ الجلسة
@@ -69,6 +69,8 @@
          وبعدين «1.4.1» ثابتة من بناء 141 فمابقاش يعرف نزل بناء جديد ولا لأ). */
       if (l) l.textContent = window.mizanVerLabel();
       console.info("ميزان فارما تحديث " + window.MIZAN_BUILD + " (منتج " + window.MIZAN_VERSION + ")");
+      /* 🛡 تنبيه انحراف: لو رقم البناء الداخلي ما اتزامنش مع SW_VERSION في sw.js */
+      try { fetch("sw.js", { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (t) { var m = /SW_VERSION\s*=\s*"([^"]+)"/.exec(t); if (m && String(m[1]) !== String(window.MIZAN_BUILD)) console.warn("mizan: MIZAN_BUILD=" + window.MIZAN_BUILD + " لكن SW_VERSION=" + m[1]); }).catch(function () { }); } catch (e) { }
     });
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
