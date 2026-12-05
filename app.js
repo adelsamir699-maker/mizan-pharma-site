@@ -6585,7 +6585,57 @@ function saveSettings() {
       note: "ورقة عمل لتسليمها للمحاسب (مش إقرار إلكتروني لمصلحة الضرائب). الأرقام من القيود: حساب المحصّلة 2.1.2 والمدفوعة 2.1.3."
     };
   }
-  function rpModel() { return RP.tab === "is" ? rpModelIS() : RP.tab === "st" ? rpModelST() : RP.tab === "vat" ? rpModelVAT() : rpModelTB(); }
+  // ===== أعمار الديون (عملاء) — بناء 386 =====
+  function rpAgeDays(d, asOf) {
+    const a = Date.parse(asOf + "T00:00:00"), b = Date.parse(String(d || asOf) + "T00:00:00");
+    if (!isFinite(a) || !isFinite(b)) return 0;
+    return Math.max(0, Math.round((a - b) / 86400000));
+  }
+  function rpAgeOpenItems(list, asOf, openingAmt, hasOpening) {
+    const rows = list.filter(function (t) { return String(t.date || "") <= asOf; })
+      .sort(function (x, y) { return String(x.date) < String(y.date) ? -1 : String(x.date) > String(y.date) ? 1 : (Number(x.id) || 0) - (Number(y.id) || 0); });
+    const q = [];
+    if (!hasOpening && Math.abs(Number(openingAmt) || 0) > 0.004) q.push({ date: "1900-01-01", amt: Number(openingAmt) });
+    rows.forEach(function (t) {
+      const dr = Number(t.debit) || 0, cr = Number(t.credit) || 0;
+      if (dr > 0) q.push({ date: String(t.date || asOf), amt: dr });
+      let pay = cr;
+      while (pay > 0.004 && q.length) {
+        const head = q[0], take = Math.min(head.amt, pay);
+        head.amt = rpR(head.amt - take); pay = rpR(pay - take);
+        if (head.amt <= 0.004) q.shift();
+      }
+    });
+    return q;
+  }
+  function rpModelAGE() {
+    const asOf = RP.to || todayISO();
+    const head = ["العميل", "0–30 يوم", "31–60", "61–90", "أكثر من 90", "الإجمالي"];
+    const rows = []; const tot = [0, 0, 0, 0, 0];
+    (customers || []).filter(function (c) { return c && !c.protected && c.code !== "1" && !(c.nameAr && c.nameAr.indexOf("العميل النقدي") >= 0); }).forEach(function (c) {
+      const list = (txs || []).filter(function (t) { return Number(t.customerId) === Number(c.id); });
+      if (!list.length && !(Number(c.openingBalance) || 0)) return;
+      const hasOpening = list.some(isPartyOpeningTx);
+      const q = rpAgeOpenItems(list, asOf, c.openingBalance, hasOpening);
+      if (!q.length) return;
+      const b = [0, 0, 0, 0];
+      q.forEach(function (it) { const d = rpAgeDays(it.date, asOf); const i = d <= 30 ? 0 : d <= 60 ? 1 : d <= 90 ? 2 : 3; b[i] = rpR(b[i] + it.amt); });
+      const t = rpR(b[0] + b[1] + b[2] + b[3]);
+      if (t <= 0.004) return;
+      for (let i = 0; i < 4; i++) tot[i] = rpR(tot[i] + b[i]);
+      tot[4] = rpR(tot[4] + t);
+      rows.push({ cells: [c.nameAr || "", b[0], b[1], b[2], b[3], t], _t: t });
+    });
+    rows.sort(function (x, y) { return y._t - x._t; });
+    const body = rows.map(function (r) { return { cells: r.cells }; });
+    body.push({ cls: "total", cells: ["الإجمالي", tot[0], tot[1], tot[2], tot[3], tot[4]] });
+    return {
+      key: "age", title: "أعمار ديون العملاء حتى " + asOf, sheet: "أعمار ديون العملاء",
+      head: head, widths: [36, 14, 14, 14, 14, 16], numFrom: 1, rows: body, ok: true,
+      note: "محسوبة بأسلوب «الأقدم أولاً» (FIFO) من حركات كل عميل: كل تحصيل بيقفل أقدم فاتورة. مفيش تخصيص تحصيل لفاتورة بعينها متخزّن في النظام، فالأعمار تقديرية بطبيعتها."
+    };
+  }
+  function rpModel() { return RP.tab === "age" ? rpModelAGE() : RP.tab === "is" ? rpModelIS() : RP.tab === "st" ? rpModelST() : RP.tab === "vat" ? rpModelVAT() : rpModelTB(); }
 
   // ===== العرض =====
   function rpCellHtml(v, isNum) {
@@ -6603,7 +6653,7 @@ function saveSettings() {
   function rpRender() {
     const ov = document.getElementById("mAccRep"); if (!ov) return;
     // ⏳ بناء 383: التقارير المحاسبية (ميزان المراجعة/الدخل/الكشف/الإقرار) بتقرا القيود — قبل ما تنزل الأرقام ناقصة
-    if (jrnStillLoading()) {
+    if (jrnStillLoading() || (RP.tab === "age" && !bigDataLoaded("customer_txs"))) {
       lazyHold("accReports");
       const t0 = ov.querySelector("#rpTitle"); if (t0) t0.textContent = "📑 التقارير المحاسبية — " + rpPeriodLabel();
       const b0 = ov.querySelector("#rpBody"); if (b0) b0.innerHTML = '<div class="bal-empty">' + JRN_WAIT_TEXT + '</div>';
@@ -6671,7 +6721,7 @@ function saveSettings() {
     rpDefaults(); if (tab) RP.tab = tab;
     const old = document.getElementById("mAccRep"); if (old) old.remove();
     const ov = document.createElement("div"); ov.className = "modal-overlay"; ov.id = "mAccRep";
-    const tabs = [["tb", "⚖️ ميزان المراجعة"], ["is", "📈 قائمة الدخل"], ["st", "📒 كشف حساب"], ["vat", "🧾 إقرار الضريبة"]];
+    const tabs = [["tb", "⚖️ ميزان المراجعة"], ["is", "📈 قائمة الدخل"], ["st", "📒 كشف حساب"], ["vat", "🧾 إقرار الضريبة"], ["age", "⏳ أعمار الديون"]];
     ov.innerHTML = '<div class="modal" style="max-width:1000px;width:97%;max-height:92vh;overflow:auto">' +
       '<h3>📑 التقارير المحاسبية</h3>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">' + tabs.map((t) => '<button type="button" class="btn gray" data-rptab="' + t[0] + '">' + t[1] + "</button>").join("") + "</div>" +
