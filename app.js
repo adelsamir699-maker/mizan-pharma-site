@@ -31129,6 +31129,8 @@ id: nextVoucherId(),
     // 📷 بناء 144: أي مسار خروج (زرار/شاشة رفض/حساب شركتك) بيمرّ من هنا ⇒ الكاميرا
     // تتقفل واللمبة/المؤشر بتاع المتصفح يطفي — مافيش كاميرا تفضل شغالة بعد الخروج.
     if (scanCam.on) scanCamClose();
+    // build 411: أي نافذة مفتوحة (حالة الاشتراك مثلًا) تتقفل عند الخروج — ما تفضلش بيانات الشركة ظاهرة فوق شاشة الدخول
+    try { document.querySelectorAll(".modal-overlay:not([hidden])").forEach(function (m) { m.hidden = true; }); } catch (e) { }
     // 🛡 تنظيف أي أثر للحساب السابق (الخروج لازم يمسح الهوية مش البيانات فقط)
     resetSessionState();
     hideLoginExpiry();
