@@ -2317,6 +2317,8 @@
 
   try {
     window.addEventListener("online", function () {
+      /* build 405: an offline boot leaves A.online false - the first reconnect must re-open the upload gate */
+      try { A.online = true; } catch (e) { }
       if (productsDirty.size || productsRemoved.size) productsQueuePush(100);
       if (accountsDirty.size || accountsRemoved.size) accountsQueuePush(100);
       if (salesPusher.state.dirty.size || salesPusher.state.removed.size) salesQueuePush(100);
@@ -35384,6 +35386,13 @@ const pwEye = document.getElementById("btnShowPass");
           // من غير ما يرجّع صاحب الشركة لشاشة «حسابات شركتك» (bypassMembers=true) — كانت
           // سبب «البرنامج بيخرج» عند أي reload. شاشة الحسابات تفضل تظهر فقط بعد دخول صريح.
           if (ok && DATA.getProfile()) { proceedOnline(null, null, true); return; }
+          /* build 405: no network at startup -> open on device data instead of a dead login screen */
+          var offNow1 = false;
+          try {
+            var netDown1 = (navigator.onLine === false) || !!(window.DATA && DATA.authNetErr && DATA.authNetErr());
+            offNow1 = !!netDown1 && !!(window.DATA && DATA.restoreOfflineCtx && DATA.restoreOfflineCtx());
+          } catch (e) { offNow1 = false; }
+          if (offNow1) { enterOfflineProgram(); return; }
           setDbStatus("🟡 أونلاين — سجّل الدخول");
           showLogin();
           // 🔐 بناء 263: الجلسة المحفوظة بتاعة جهاز تاني لسه شغّالة ⇒ نقول السبب
@@ -35392,6 +35401,14 @@ const pwEye = document.getElementById("btnShowPass");
           }
         }).catch(function () {
           $("#bootSplash").hidden = true;
+          /* build 405: no network at startup - the saved session cannot be refreshed from the cloud,
+             so open the program on the device data instead of leaving the cashier at a dead login screen. */
+          var offNow = false;
+          try {
+            var netDown2 = (navigator.onLine === false) || !!(window.DATA && DATA.authNetErr && DATA.authNetErr());
+            offNow = !!netDown2 && !!(window.DATA && DATA.restoreOfflineCtx && DATA.restoreOfflineCtx());
+          } catch (e) { offNow = false; }
+          if (offNow) { enterOfflineProgram(); return; }
           setDbStatus("🟡 أونلاين — سجّل الدخول");
           showLogin();
         });
@@ -35401,9 +35418,30 @@ const pwEye = document.getElementById("btnShowPass");
       }
     } else {
       A.online = false;
-      setDbStatus("🟠 وضع محلي فقط (بدون سحابة)");
-      initApp();
+      /* build 405: offline boot - restore the device-cached session/company so the cashier sells on cached data */
+      var offCtxOk = false;
+      try { offCtxOk = !!(window.DATA && DATA.restoreOfflineCtx && DATA.restoreOfflineCtx()); } catch (e) { offCtxOk = false; }
+      if (offCtxOk) {
+        enterOfflineProgram();
+      } else {
+        setDbStatus("🟠 وضع محلي فقط (بدون سحابة)");
+        initApp();
+      }
     }
+  }
+
+  /* build 405: enter the program on device data when the network is down. */
+  function enterOfflineProgram() {
+    try { A.online = false; } catch (e) { }
+    try { setDbStatus("🔴 بدون اتصال — البيع شغال، والرفع لما الشبكة ترجع"); } catch (e) { }
+    try {
+      var pOff = DATA.getProfile();
+      setUserInfo("👤 " + (pOff && pOff.full_name ? pOff.full_name : (DATA.email ? DATA.email() : "")) + " | الصلاحية: " + roleLabel(pOff));
+      $("#btnLogout").hidden = false;
+      refreshSyncButtons();
+    } catch (e) { }
+    initApp();
+    try { toast("البرنامج شغال بدون إنترنت — أي بيع بيتحفظ على الجهاز وهيرفع لوحده لما الشبكة ترجع.", "warning"); } catch (e) { }
   }
 
   document.addEventListener("DOMContentLoaded", init);

@@ -261,6 +261,12 @@
   function clearSessionTokens() {
     try { localStorage.removeItem(SES_KEY); } catch (e) { }
   }
+  /* build 405: a network failure at boot must not destroy the saved session - only a real
+     auth rejection should. The offline cashier depends on the device keeping its session. */
+  var lastAuthNetErr = false;
+  function isNetErrLocal(e) {
+    return /failed to fetch|fetch failed|network|networkerror|econn|etimedout|enotfound|offline|load fail|timeout/i.test(String((e && (e.message || e)) || e || ""));
+  }
   function autoLogin() {
     var raw = null;
     try { raw = localStorage.getItem(SES_KEY); } catch (e) { }
@@ -272,7 +278,7 @@
       if (!sb) init();
       if (!sb) return false;
       return sb.auth.setSession({ access_token: tok.a, refresh_token: tok.r }).then(function (r) {
-        if (r.error || !r.data || !r.data.session) { clearSessionTokens(); return false; }
+        if (r.error || !r.data || !r.data.session) { if (r.error && isNetErrLocal(r.error)) { lastAuthNetErr = true; return false; } clearSessionTokens(); return false; }
         saveSessionTokens(r.data.session); // التوكنات بتتجدد — نخزن أحدث نسخة
         lastCreds = null; // مش محتاجين باسورد مخزن في الذاكرة
         // 🔐 بناء 263: تحديث الصفحة/إعادة الفتح على **نفس الجهاز** يعدّي عادي،
@@ -281,9 +287,9 @@
         return sessionClaim(uname).then(function (st) {
           if (st && st.busy) { clearSessionTokens(); return sb.auth.signOut().then(function () { return false; }, function () { return false; }); }
           return loadProfile().then(function () { return true; })
-            .catch(function () { clearSessionTokens(); return false; });
+            .catch(function (e) { lastAuthNetErr = isNetErrLocal(e); if (!lastAuthNetErr) clearSessionTokens(); return false; });
         });
-      }).catch(function () { clearSessionTokens(); return false; });
+      }).catch(function (e) { lastAuthNetErr = isNetErrLocal(e); if (!lastAuthNetErr) clearSessionTokens(); return false; });
     });
   }
 
@@ -376,6 +382,7 @@
           return sb.from("organizations").select("*").eq("id", profile.org_id).maybeSingle().then(function (o) {
             if (o.error) throw o.error;
             orgRow = o.data || null;
+            try { saveOfflineCtx(); } catch (e) { }
             return orgRow;
           });
         }
@@ -698,6 +705,24 @@
 
   function me() { return profile; }
   function email() { return lastEmail; }
+  /* build 405: device cache of the company context so a cashier can open the program with no internet. */
+  var OFFLINE_CTX_KEY = "mizan_offline_ctx_v1";
+  function saveOfflineCtx() {
+    try {
+      if (!orgRow || !profile) return;
+      localStorage.setItem(OFFLINE_CTX_KEY, JSON.stringify({ org: orgRow, profile: profile, at: Date.now() }));
+    } catch (e) { }
+  }
+  function offlineCtx() {
+    try { var v = localStorage.getItem(OFFLINE_CTX_KEY); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+  }
+  function restoreOfflineCtx() {
+    var c = offlineCtx();
+    if (!c || !c.org || !c.profile) return false;
+    orgRow = c.org;
+    profile = c.profile;
+    return true;
+  }
   function org() { return orgRow; }
   function getProfile() { return profile; }
 
@@ -732,6 +757,7 @@
       if (access && access.org_id) {
         // نحدّث الشركة الحالية المعروضة في التطبيق
         orgRow = { id: access.org_id, name: access.org_name };
+        try { saveOfflineCtx(); } catch (e) { }
       }
       return access;
     }, function (e) {
@@ -1302,6 +1328,9 @@ function changeMyPassword(oldPass, newPass) {
     me: me,
     org: org,
     getProfile: getProfile,
+    saveOfflineCtx: saveOfflineCtx,
+    restoreOfflineCtx: restoreOfflineCtx,
+    authNetErr: function () { return lastAuthNetErr; },
     requestAccess: requestAccess,
     accessInfo: accessInfo,
       featureEnabled: featureEnabled,
