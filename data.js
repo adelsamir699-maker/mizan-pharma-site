@@ -248,18 +248,35 @@
   // ---------- جلسة مستمرة عبر التحديث/إعادة الفتح (الموبايل) ----------
   // بنحفظ توكنات Supabase في localStorage بنفسنا (بعيدًا عن قفل المكتبة)،
   // وعند الفتح بنسترجع الجلسة بيهم — ولو انتهت صلاحية access بنجدده بـ refresh.
-  var SES_KEY = "mizan_session_v1";
+  /* build 407: one origin hosts both products, so the saved session is scoped by Supabase project -
+     otherwise signing into pharma wipes the web session (and the offline login with it). */
+  var SES_KEY_BASE = "mizan_session_v1";
+  function projectRef() {
+    var u = "";
+    try { u = String((CFG && CFG.url) || (window.MIZAN_CONFIG && window.MIZAN_CONFIG.url) || ""); } catch (e) { u = ""; }
+    return (u.split("//")[1] || "").split(".")[0] || "default";
+  }
+  function sesKey() { return SES_KEY_BASE + ":" + projectRef(); }
+  function sesRaw() {
+    try {
+      var v = localStorage.getItem(sesKey());
+      if (v) return v;
+      var legacy = localStorage.getItem(SES_KEY_BASE); /* migrate once so this change logs nobody out */
+      if (legacy) { localStorage.setItem(sesKey(), legacy); return legacy; }
+    } catch (e) { }
+    return null;
+  }
   function saveSessionTokens(session) {
     try {
       if (session && session.access_token && session.refresh_token) {
-        localStorage.setItem(SES_KEY, JSON.stringify({
+        localStorage.setItem(sesKey(), JSON.stringify({
           a: session.access_token, r: session.refresh_token
         }));
       }
     } catch (e) { }
   }
   function clearSessionTokens() {
-    try { localStorage.removeItem(SES_KEY); } catch (e) { }
+    try { localStorage.removeItem(sesKey()); } catch (e) { }
   }
   /* build 405: a network failure at boot must not destroy the saved session - only a real
      auth rejection should. The offline cashier depends on the device keeping its session. */
@@ -269,7 +286,7 @@
   }
   function autoLogin() {
     var raw = null;
-    try { raw = localStorage.getItem(SES_KEY); } catch (e) { }
+    try { raw = sesRaw(); } catch (e) { }
     if (!raw) return Promise.resolve(false);
     var tok = null;
     try { tok = JSON.parse(raw); } catch (e) { }
@@ -1337,6 +1354,8 @@ function changeMyPassword(oldPass, newPass) {
     getProfile: getProfile,
     saveOfflineCtx: saveOfflineCtx,
     restoreOfflineCtx: restoreOfflineCtx,
+    sesHas: function () { return !!sesRaw(); },
+    sesClear: function () { try { localStorage.removeItem(sesKey()); } catch (e) { } },
     authNetErr: function () { return lastAuthNetErr; },
     requestAccess: requestAccess,
     accessInfo: accessInfo,

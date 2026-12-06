@@ -604,7 +604,7 @@
     if (A.online) return true;
     if (localStateOrg()) return true;                                  // ختم ملكية الحالة (بناء 119)
     try { if (localStorage.getItem(LS_SRC_ORG)) return true; } catch (e) { }
-    try { if (localStorage.getItem("mizan_session_v1")) return true; } catch (e) { } // جلسة محفوظة
+    try { if (window.DATA && DATA.sesHas ? DATA.sesHas() : localStorage.getItem("mizan_session_v1")) return true; } catch (e) { } // جلسة محفوظة
     try { if (window.DATA && DATA.org && DATA.org()) return true; } catch (e) { }
     try { if (window.DATA && DATA.email && DATA.email()) return true; } catch (e) { }
     return false;
@@ -31274,7 +31274,7 @@ const pwEye = document.getElementById("btnShowPass");
         Object.keys(localStorage).forEach((k) => {
           if (k.indexOf("sb-") === 0) localStorage.removeItem(k);
         });
-        localStorage.removeItem("mizan_session_v1"); // توكن الجلسة المستمرة
+        try { if (window.DATA && DATA.sesClear) DATA.sesClear(); else localStorage.removeItem("mizan_session_v1"); } catch (e) { } // توكن الجلسة المستمرة
       } catch (e) { }
       A.online = false;
       $("#btnLogout").hidden = true;
@@ -35376,7 +35376,7 @@ const pwEye = document.getElementById("btnShowPass");
       setupAuth();
       // 🔄 جلسة محفوظة؟ → شاشة تحميل صغيرة ودخول مباشر من غير شاشة الدخول
       var savedSession = false;
-      try { savedSession = !!localStorage.getItem("mizan_session_v1"); } catch (e) { }
+      try { savedSession = !!(window.DATA && DATA.sesHas ? DATA.sesHas() : localStorage.getItem("mizan_session_v1")); } catch (e) { }
       if (savedSession && window.DATA.autoLogin) {
         setDbStatus("🟡 جارٍ استرجاع الجلسة...");
         $("#bootSplash").hidden = false;
