@@ -16908,7 +16908,7 @@ id: nextVoucherId(),
     if (isSales) {
       /* E9d: تشخيص مرئي — قبل كده أي فشل هنا كان بيتبلع بصمت. */
       try {
-        const __cj = postCogsReturnJournal(rec);
+        const __cj = postCogsReturnJournal(rec, inv);
         if (!__cj) {
           const __why = { key: cogsReturnKeyOf(rec && rec.id), exists: !!cogsJrnOf(cogsReturnKeyOf(rec && rec.id)), amt: cogsReturnAmountOf(rec),
             retItemCosts: (rec.items || []).map((x) => x && x.costTotal), invItemCosts: ((inv && inv.items) || []).map((x) => x && [x.id, x.productId, x.qty, x.costTotal]),
@@ -23687,16 +23687,25 @@ id: nextVoucherId(),
     });
     return round2(t);
   }
-  function postCogsReturnJournal(rec) {
+  function postCogsReturnJournal(rec, inv) {
     const key = cogsReturnKeyOf(rec && rec.id);
     if (!key || cogsJrnOf(key)) return null;
     const amt = cogsReturnAmountOf(rec);
     if (!(amt > 0)) return null;
     const cost = cogsAcc(), stock = stockAcc();
     if (!cost || !stock) return null;
+    // مرتجع بيع سيارة محمّلة بقيد عهدة: عكس قيد التكلفة بالظبط ⇒ يرجّع للمندوب (مش المخزون)
+    let debitAccId = stock.id;
+    if (inv && inv.isVan && inv.vanTripId) {
+      const vTrip = vanTripById(inv.vanTripId);
+      if (vTrip && vanTripHasLoadJrn(vTrip)) {
+        const vRep = vanRepAcc(vTrip.repName);
+        if (vRep) debitAccId = vRep.id;
+      }
+    }
     const no = String((rec && (rec.returnNumber || rec.returnNo)) || "");
     return cogsWriteJrn(key, COGS_RET_REF, (rec && (rec.date || rec.returnDate)) || todayISO(),
-      "مرتجع مبيعات رقم (" + no + ") — رجوع تكلفة " + fmt(amt) + " ج.م", amt, stock.id, cost.id);
+      "مرتجع مبيعات رقم (" + no + ") — رجوع تكلفة " + fmt(amt) + " ج.م", amt, debitAccId, cost.id);
   }
   function removeCogsJournal(key) {
     const j = cogsJrnOf(key);

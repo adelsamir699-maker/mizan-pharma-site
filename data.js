@@ -333,7 +333,7 @@
   }
 
   function login(username, pass) {
-    return ensureLib().then(function () {
+    return Promise.resolve(pendingLogout).then(function () { return ensureLib(); }).then(function () {
       if (!sb) init();
       if (!sb) throw new Error("لا يوجد إعداد اتصال");
       return sb.auth.signInWithPassword({ email: toEmail(username), password: pass }).then(function (r) {
@@ -473,17 +473,23 @@
     });
   }
 
+  /* build 409: الخروج فوري. مسح الجلسة المحلية وشاشة الدخول أولًا، وتحرير الجلسة على السحابة
+     وإنهاء الجلسة بيكملوا في الخلفية. أي دخول جديد بيستنى الخلفية (بحد أقصى ٨ ثواني) عشان
+     signOut المتأخر ما يطلّعش الحساب الجديد. */
+  var pendingLogout = null;
   function logout() {
-    // 🔐 بناء 263: تحرير الحساب على السحابة **قبل** إنهاء الجلسة
-    return sessionRelease().then(function () {
-      return (sb ? sb.auth.signOut() : Promise.resolve());
-    }).then(function () {
-      // 🛡 تنظيف هوية الحساب بالكامل: ما يفضلش بقايا صلاحيات/باسورد
-      // من حساب سابق تُستخدم لو دخل حساب تاني في نفس المتصفح
-      profile = null; orgRow = null;
-      access = null; lastCreds = null; lastEmail = "";
-      clearSessionTokens(); // خروج = نهاية الجلسة المستمرة
-    });
+    var oldSb = sb;
+    var rel = sessionRelease();
+    var bg = rel.then(function () {
+      return (oldSb ? oldSb.auth.signOut() : Promise.resolve());
+    }).then(function () { }, function () { });
+    var cap = new Promise(function (r) { setTimeout(r, 8000); });
+    var p = Promise.race([bg, cap]).then(function () { if (pendingLogout === p) pendingLogout = null; });
+    pendingLogout = p;
+    profile = null; orgRow = null;
+    access = null; lastCreds = null; lastEmail = "";
+    clearSessionTokens(); // خروج = نهاية الجلسة المستمرة
+    return Promise.resolve();
   }
 
   // ---------- الجداول الصغيرة (تحميل فورًا + كاش) ----------
