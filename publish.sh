@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Pre-publish guard for the Mizan site.
+# Usage: ./publish.sh <build-number>        (DRY=1 ./publish.sh <n>  checks only)
+# Refuses to push if any file looks like the build-399 stub or a version stamp is out of step.
+set -euo pipefail
+N="${1:-}"
+[ -n "$N" ] || { echo "usage: ./publish.sh <build-number>" >&2; exit 2; }
+fail(){ echo "REFUSED: $*" >&2; exit 1; }
+
+APP_SIZE=$(wc -c < app.js)
+[ "$APP_SIZE" -ge 1500000 ] || fail "app.js is only $APP_SIZE bytes - that is the stub, restore the real file first"
+node --check app.js || fail "app.js has a syntax error"
+
+MB=$(grep -oE 'MIZAN_BUILD *= *"?[0-9]+' index.html | grep -oE '[0-9]+' | head -1 || true)
+[ "$MB" = "$N" ] || fail "index.html MIZAN_BUILD is '${MB:-missing}', expected $N"
+
+SW=$(grep -oE 'SW_VERSION *= *"[0-9]+"' sw.js | grep -oE '[0-9]+' | head -1 || true)
+[ "$SW" = "$N" ] || fail "sw.js SW_VERSION is '${SW:-missing}', expected $N"
+
+BAD=$(grep -oE '\?v=[0-9]+' index.html | sort -u | grep -v "?v=$N" || true)
+[ -z "$BAD" ] || fail "index.html still carries stale cache stamps: $(echo "$BAD" | tr '\n' ' ')"
+
+STAMPS=$(grep -oE "\?v=$N" index.html | wc -l)
+[ "$STAMPS" -ge 5 ] || fail "index.html has only $STAMPS ?v=$N stamps (expected 5 or more)"
+
+[ -z "$(git status --porcelain)" ] || fail "working tree is dirty - commit the changes before publishing"
+
+echo "checks passed: app.js $APP_SIZE bytes, build $N, SW_VERSION $SW, $STAMPS cache stamps"
+if [ "${DRY:-0}" = "1" ]; then echo "dry run: nothing pushed"; exit 0; fi
+git push origin main
