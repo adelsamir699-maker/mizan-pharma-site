@@ -22055,6 +22055,24 @@ id: nextVoucherId(),
 
   // 🛡 تحذير ظاهر بدل المرور الصامت: كود مكرر / افتتاحي سالب لأصل أو مصروف
   const accountWarned = {};
+  /* \u{1F6E1} \u0628\u0646\u0627\u0621 408: \u062a\u062d\u0630\u064a\u0631\u0627\u062a \u0634\u062c\u0631\u0629 \u0627\u0644\u062d\u0633\u0627\u0628\u0627\u062a (\u0643\u0648\u062f \u0645\u0643\u0631\u0631 / \u0627\u0641\u062a\u062a\u0627\u062d\u064a \u0633\u0627\u0644\u0628 / \u062c\u0630\u0631 \u0646\u0648\u0639\u0647 \u063a\u0644\u0637) \u0643\u0627\u0646\u062a
+     \u0628\u062a\u0637\u0644\u0639 \u062a\u0648\u0633\u062a \u0643\u0644 \u0645\u0631\u0629 \u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062c \u064a\u062a\u0641\u062a\u062d \u0639\u0644\u0649 \u0646\u0641\u0633 \u0627\u0644\u062c\u0647\u0627\u0632.
+     \u0627\u0644\u0628\u064a\u0627\u0646\u0627\u062a \u0645\u0627 \u0628\u062a\u062a\u063a\u064a\u0631\u0634: \u0627\u0644\u062a\u062d\u0630\u064a\u0631 \u0628\u064a\u062a\u0633\u062c\u0644 \u0643\u0644 \u0645\u0631\u0629\u060c \u0648\u0628\u064a\u0637\u0644\u0639 \u0645\u0631\u0629 \u0648\u0627\u062d\u062f\u0629 \u0641\u064a \u0627\u0644\u064a\u0648\u0645 \u0644\u0643\u0644 \u062c\u0647\u0627\u0632 \u0648\u0644\u0643\u0644 \u0634\u0631\u0643\u0629. */
+  const ACCT_WARN_DAY_KEY = "mizan_acct_warn_day_v1";
+  function acctWarnShownToday(orgKey, key) {
+    try {
+      const raw = localStorage.getItem(ACCT_WARN_DAY_KEY);
+      const map = raw ? JSON.parse(raw) : {};
+      const today = new Date().toISOString().slice(0, 10);
+      const k = String(orgKey) + "|" + String(key);
+      if (map[k] === today) return true;
+      map[k] = today;
+      const keys = Object.keys(map);
+      if (keys.length > 60) keys.slice(0, keys.length - 60).forEach((x) => { delete map[x]; });
+      localStorage.setItem(ACCT_WARN_DAY_KEY, JSON.stringify(map));
+      return false;
+    } catch (e) { return false; }
+  }
   function warnAccountOnce(key, msg) {
     let orgKey = "local";
     try { orgKey = (typeof DATA !== "undefined" && DATA.orgId && DATA.orgId()) || "local"; } catch (e) { }
@@ -22066,6 +22084,11 @@ id: nextVoucherId(),
     if (String(key).indexOf("stale:") === 0 || key === "ledger:count") {
       quietGuardWarn(key, msg);
       return;
+    }
+    /* \u0628\u0646\u0627\u0621 408: \u062a\u062d\u0630\u064a\u0631\u0627\u062a \u0627\u0644\u0634\u062c\u0631\u0629 \u062a\u062a\u0633\u062c\u0644 \u0643\u0644 \u0645\u0631\u0629\u060c \u0648\u062a\u0638\u0647\u0631 \u062a\u0648\u0633\u062a \u0645\u0631\u0629 \u0648\u0627\u062d\u062f\u0629 \u0641\u064a \u0627\u0644\u064a\u0648\u0645 \u0628\u0633. */
+    if (/^(dup:|neg:|root:)/.test(String(key))) {
+      quietGuardWarn(key, msg);
+      if (acctWarnShownToday(orgKey, key)) return;
     }
     try { toast(msg, "warning"); } catch (e) { }
   }
