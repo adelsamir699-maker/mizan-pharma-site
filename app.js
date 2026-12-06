@@ -32835,7 +32835,7 @@ const pwEye = document.getElementById("btnShowPass");
     const until = end ? daysUntil(end) : null;
     const dead = o.plan_status === "expired" || (until !== null && until < 0);
     const btns = '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' +
-      (LIC_DL_URL ? '<a class="btn small dark" href="' + LIC_DL_URL + '" target="_blank" rel="noopener" download title="'+ LIC_NAME +' المكتبي 1.0.2 — ملف واحد" onclick="event.stopPropagation()">⬇️ النسخة المكتبية</a>' : '') +
+      (LIC_DL_URL ? '<a class="btn small dark" href="' + LIC_DL_URL + '" target="_blank" rel="noopener" download title="'+ LIC_NAME +' المكتبي 1.0.3 — ملف واحد" onclick="event.stopPropagation()">⬇️ النسخة المكتبية</a>' : '') +
       '<button class="btn small blue" type="button" onclick="event.stopPropagation();window.__licCopy(\'' + orgId + '\')" title="انسخ رسالة التفعيل للعميل">📋 رسالة التفعيل</button>' +
       (o.protected ? "" : (dead
         ? '<button class="btn small teal" type="button" onclick="event.stopPropagation();window.__licRestore(\'' + orgId + '\')" title="إرجاع تاريخ الاشتراك المحفوظ">✅ إرجاع التفعيل</button>'
@@ -32853,7 +32853,7 @@ const pwEye = document.getElementById("btnShowPass");
      العميل اللي اشتراكه ساري بيشوفه في حسابه ويحمّله من هنا. */
   /* كل موقع بيعرض نسخته المكتبية هو بس: ميزان ← Mizan.exe · فارما ← MizanPharma.exe */
   const LIC_PH = APP_TAG === "pharma";
-  const LIC_DL_URL = "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/download/v1.0.2/" + (LIC_PH ? "MizanPharma-1.0.2-win-x64.zip" : "Mizan-1.0.2-win-x64.zip");
+  const LIC_DL_URL = "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/download/v1.0.3/" + (LIC_PH ? "MizanPharma-1.0.3-win-x64.zip" : "Mizan-1.0.3-win-x64.zip");
   const LIC_NAME = LIC_PH ? "ميزان فارما" : "ميزان";
   const LIC_EXE = LIC_PH ? "MizanPharma.exe" : "Mizan.exe";
   /* 🚪 البوابة: الشركة تشوف النسخة المكتبية بس لو اشتراكها مفتوح ومش منتهي.
