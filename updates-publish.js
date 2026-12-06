@@ -214,6 +214,9 @@
 
   /* ---------------- واجهة التبويب (لو موجودة في الصفحة) ---------------- */
   if (typeof root.document === "undefined") return;
+  /* كل موقع بيتحكم في نسخته المكتبية بس: موقع ميزان ← ميزان PC، موقع فارما ← فارما PC. */
+  var OWN = (root.location && String(root.location.pathname).indexOf("mizan-pharma") !== -1) ? "pharma" : "mizan";
+  var OWN_AR = OWN === "pharma" ? "ميزان فارما" : "ميزان المكتبي";
   function el(id) { return root.document.getElementById(id); }
   function say(txt, kind) {
     var b = el("updResult");
@@ -234,7 +237,7 @@
     var b = el("updCloudState");
     if (!b) return;
     b.textContent = "… جاري القراءة";
-    Promise.all([lineFor("ميزان المكتبي", "mizan/"), lineFor("ميزان فارما", "pharma/")]).then(function (lines) {
+    Promise.all([lineFor(OWN_AR, OWN + "/")]).then(function (lines) {
       b.textContent = lines.join(" • ");
     });
   }
@@ -248,6 +251,7 @@
     return f.text().then(function (txt) {
       var p = parseEnvelope(txt);
       if (!p.ok) return { ok: false, reason: p.reason };
+      if (String(p.manifest.product) !== OWN) return { ok: false, reason: "wrong_product" };
       picked.env = p.env; picked.envText = txt; picked.file = pf.files[0];
       return { ok: true, manifest: p.manifest };
     });
@@ -267,6 +271,7 @@
     need_password: "اكتب كلمة مرور حساب النشر",
     no_session: "اكتب كلمة مرور حساب النشر",
     net_failed: "الشبكة قطعت — جرّب تاني",
+    wrong_product: "الحزمة دي لمنتج تاني. الموقع ده بيتحكم في " + OWN_AR + " بس — انشرها من الموقع بتاعها.",
     readback_mismatch: "الرفع تم بس القراءة من العنوان العام رجّعت حاجة تانية"
   };
   function why(r) {
@@ -317,6 +322,10 @@
     var c = el("btnUpdCheck"), p = el("btnUpdPublish");
     if (c) c.addEventListener("click", doCheck);
     if (p) p.addEventListener("click", doPublish);
+    try {
+      var tt = root.document.querySelector('[data-pane="supd"] .panel-title');
+      if (tt) tt.textContent = "🖥️ نشر تحديث للنسخة المكتبية (" + OWN_AR + " PC)";
+    } catch (e0) { }
     var em = el("updEmail");
     if (em) {
       try {
