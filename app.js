@@ -19002,7 +19002,7 @@ id: nextVoucherId(),
   // رصيد عهدة المندوب في الرحلة = (تكلفة الحمولة − تكلفة المبيع − تكلفة الرجوع) + (نقد المبيع − المورَّد)
   function vanTripCustodyBalance(trip) {
     if (!trip) return 0;
-    const goods = round2(vanLoadedCost(trip) - vanTripSoldCost(trip) - vanReturnedCost(trip));
+    const goods = round2(vanLoadedCost(trip) - (vanTripSoldCost(trip) - vanTripReturnedCost(trip)) - vanReturnedCost(trip));
     const cash = round2(vanTripCashSales(trip) - vanTripExpensesTotal(trip) - (Number(trip.countedCash) || 0));
     return round2(goods + cash);
   }
