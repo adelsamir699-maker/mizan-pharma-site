@@ -32951,7 +32951,7 @@ const pwEye = document.getElementById("btnShowPass");
      العميل اللي اشتراكه ساري بيشوفه في حسابه ويحمّله من هنا. */
   /* كل موقع بيعرض نسخته المكتبية هو بس: ميزان ← Mizan.exe · فارما ← MizanPharma.exe */
   const LIC_PH = APP_TAG === "pharma";
-  const LIC_DL_URL = "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/download/v1.0.5/" + (LIC_PH ? "MizanPharma-1.0.5-win-x64.zip" : "Mizan-1.0.5-win-x64.zip");
+  const LIC_DL_URL = "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/download/v1.0.6/" + (LIC_PH ? "MizanPharma-1.0.6-win-x64.zip" : "Mizan-1.0.6-win-x64.zip");
   const LIC_NAME = LIC_PH ? "ميزان فارما" : "ميزان";
   const LIC_EXE = LIC_PH ? "MizanPharma.exe" : "Mizan.exe";
   /* 🚪 البوابة: الشركة تشوف النسخة المكتبية بس لو اشتراكها مفتوح ومش منتهي.
