@@ -9556,6 +9556,30 @@ function saveSettings() {
     }
   }
 
+
+  /* build 420/107: اسم المخزن الحقيقي للشركة. لو الصنف متسجّل باسم مخزن مش موجود في قائمة
+     الشركة (زي «المخزن الرئيسي» الثابت في الكود) بنرجّعه للمخزن الرئيسي الحقيقي بدل ما
+     الرصيد يفضل معلّق على اسم وهمي وفاتورة البيع تقول مفيش رصيد. */
+  function companyWarehouseRows() {
+    const src = (csetData && Array.isArray(csetData.warehouses) && csetData.warehouses.length)
+      ? csetData.warehouses
+      : ((ssetData && Array.isArray(ssetData.warehouses)) ? ssetData.warehouses : []);
+    return (src || []).filter((w) => w && w.deleted !== true && (w.name || typeof w === "string"));
+  }
+  function mainWarehouseName() {
+    const rows = companyWarehouseRows();
+    if (!rows.length) return WAREHOUSES[0];
+    const main = rows.find((w) => String((w && w.code) || "").trim().toUpperCase() === "MAIN") || rows[0];
+    return String((main && (main.name || main)) || WAREHOUSES[0]);
+  }
+  function resolveWarehouseName(name) {
+    const rows = companyWarehouseRows();
+    const n = String(name == null ? "" : name).trim();
+    if (!rows.length) return n || WAREHOUSES[0];
+    const names = rows.map((w) => String((w && (w.name || w)) || "").trim());
+    if (n && names.indexOf(n) !== -1) return n;
+    return mainWarehouseName();
+  }
   function productCategories() {
     const set = new Set(categoryList());
     set.add("");
@@ -10124,7 +10148,7 @@ function saveSettings() {
         nameEn: $("#fPNameEn").value.trim(),
         category: category,
         unit: unit,
-        defaultWarehouse: $("#fPWarehouse").value || WAREHOUSES[0],
+        defaultWarehouse: resolveWarehouseName($("#fPWarehouse").value),
         purchasePrice: purchase,
         lastPurchasePrice: purchase,
         prevPurchasePrice: purchase,
@@ -10154,7 +10178,7 @@ function saveSettings() {
       pr.nameEn = $("#fPNameEn").value.trim();
       pr.category = category;
       pr.unit = unit;
-      pr.defaultWarehouse = $("#fPWarehouse").value || pr.defaultWarehouse;
+      pr.defaultWarehouse = resolveWarehouseName($("#fPWarehouse").value || pr.defaultWarehouse);
       pr.purchasePrice = purchase;
       pr.lastPurchasePrice = purchase;   // 🆕 179: المتوسط (weightedAvgCost) مش بيتلمس — ده محسوب من الفواتير
       // 🆕 بناء 208: لو مفيش كمية قديمة باقية، المتوسط يبقى = آخر سعر (زي قاعدة الشراء)
@@ -12196,7 +12220,12 @@ function saveSettings() {
     const head = (deficit > 0)
       ? "المتوفر من الصنف («" + nm + "») في مخزن («" + wh + "») أقل من الكمية المطلوبة. "
       : "لا يوجد رصيد من الصنف («" + nm + "») في مخزن («" + wh + "»). ";
-    $("#pRestockMsg").textContent = head + "هل تريد إضافة رصيد له؟";
+    const ownWh = String((prod && prod.defaultWarehouse) || "").trim();
+    /* build 420/107: نوضّح للمستخدم المخزن اللي الصنف متسجّل فيه فعلًا قبل أي تزويد رصيد. */
+    const ownNote = (ownWh && ownWh !== wh)
+      ? ("الصنف ده متسجّل في مخزن («" + ownWh + "») — راجع اسم المخزن في الصنف قبل ما تزوّد رصيد. ")
+      : "";
+    $("#pRestockMsg").textContent = head + ownNote + "هل تريد إضافة رصيد له؟";
     $("#pRestockQty").value = String(qty);
     /* إرشاد المسح لازم يفضل يدلّ على المخزن (سلوك 143) — النافذة بتكمّل عليه. */
     if (posAddSource === "code" && document.getElementById("posScanHint")) {
