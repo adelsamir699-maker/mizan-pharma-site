@@ -706,15 +706,22 @@
   function me() { return profile; }
   function email() { return lastEmail; }
   /* build 405: device cache of the company context so a cashier can open the program with no internet. */
-  var OFFLINE_CTX_KEY = "mizan_offline_ctx_v1";
+  /* build 406: the key is scoped by Supabase project, because the web program and pharma share one
+     origin and one localStorage - without this a browser that uses both could restore the wrong company. */
+  function offlineCtxKey() {
+    var u = "";
+    try { u = String((CFG && CFG.url) || (window.MIZAN_CONFIG && window.MIZAN_CONFIG.url) || ""); } catch (e) { u = ""; }
+    var ref = (u.split("//")[1] || "").split(".")[0] || "default";
+    return "mizan_offline_ctx_v1:" + ref;
+  }
   function saveOfflineCtx() {
     try {
       if (!orgRow || !profile) return;
-      localStorage.setItem(OFFLINE_CTX_KEY, JSON.stringify({ org: orgRow, profile: profile, at: Date.now() }));
+      localStorage.setItem(offlineCtxKey(), JSON.stringify({ org: orgRow, profile: profile, at: Date.now() }));
     } catch (e) { }
   }
   function offlineCtx() {
-    try { var v = localStorage.getItem(OFFLINE_CTX_KEY); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+    try { var v = localStorage.getItem(offlineCtxKey()); return v ? JSON.parse(v) : null; } catch (e) { return null; }
   }
   function restoreOfflineCtx() {
     var c = offlineCtx();
