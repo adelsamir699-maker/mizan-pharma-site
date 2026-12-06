@@ -9617,6 +9617,13 @@ function saveSettings() {
       try {
         (products || []).forEach((p) => push(p && p.unit));
       } catch (e) { }
+      /* build 418/105: same source as the "add the units used by products" notice -
+         units carried by old invoice and purchase lines. A company whose units live only
+         in its invoices (new table empty) had an empty product form while the settings
+         notice listed three units. Both now read the same source. */
+      try {
+        if (typeof settMissingUnits === "function") settMissingUnits().forEach((n) => push(n));
+      } catch (e) { }
       push(current);
       /* بناء 417/104: مفيش أي وحدة في أي مصدر ⇒ رسالة واضحة بدل خانة إجبارية مسدودة.
          مفيش وحدة مُختلقة هنا — القيمة بتفضل فاضية والرسالة بتقول يروح فين. */
