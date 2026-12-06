@@ -25,6 +25,17 @@ STAMPS=$(grep -oE "\?v=$N" index.html | wc -l)
 
 [ -z "$(git status --porcelain)" ] || fail "working tree is dirty - commit the changes before publishing"
 
+# build 407: any file named after the build number must be tracked and identical to the committed
+# version, so a forgotten file cannot slip through on the version stamps alone.
+shift || true
+for f in "$@"; do
+  git ls-files --error-unmatch "$f" >/dev/null 2>&1 || fail "$f is not tracked by git"
+  a=$(git hash-object "$f")
+  b=$(git rev-parse "HEAD:$f" 2>/dev/null || true)
+  [ "$a" = "$b" ] || fail "$f differs from the committed version"
+  echo "in commit: $f $(echo "$a" | cut -c1-12)"
+done
+
 echo "checks passed: app.js $APP_SIZE bytes, build $N, SW_VERSION $SW, $STAMPS cache stamps"
 if [ "${DRY:-0}" = "1" ]; then echo "dry run: nothing pushed"; exit 0; fi
 SLUG=$(git config --get remote.origin.url | sed -E 's#^https://github.com/##; s#\.git$##')
