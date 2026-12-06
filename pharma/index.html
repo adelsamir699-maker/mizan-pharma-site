@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="only light">
+<title>ميزان فارما | برنامج إدارة الصيدلية — مبيعات ومخزون وصلاحية ومديونيات</title>
+<meta name="description" content="ميزان فارما برنامج إدارة صيدلية: بيع بالشريط أو العلبة على نفس الفاتورة، متابعة صلاحية الأدوية وبونص المورد، مديونيات العملاء وكشف حساب، مخزون وتنبيه بالأصناف القريبة من النفاذ، تقرير يومي للمبيعات والخزينة والأرباح، وطباعة فاتورة البيع. اطلب تفعيل حساب صيدليتك على واتساب 01002655282.">
+<link rel="canonical" href="https://adelsamir699-maker.github.io/mizan-pharma-site/pharma/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ar_AR">
+<meta property="og:title" content="ميزان فارما | برنامج إدارة الصيدلية">
+<meta property="og:description" content="مبيعات بالشريط والعلبة، صلاحية الأدوية وبونص المورد، مديونيات العملاء، مخزون وتقارير يومية — في برنامج واحد يشتغل من المتصفح.">
+<meta property="og:url" content="https://adelsamir699-maker.github.io/mizan-pharma-site/pharma/">
+<meta property="og:image" content="https://adelsamir699-maker.github.io/mizan-pharma-site/pharma/logo.png">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "ميزان فارما",
+  "alternateName": "Mizan Pharma",
+  "applicationCategory": "BusinessApplication",
+  "operatingSystem": "Web",
+  "inLanguage": "ar",
+  "description": "برنامج إدارة صيدلية: مبيعات بالشريط أو العلبة على نفس الفاتورة، متابعة صلاحية الأدوية وبونص المورد، مديونيات العملاء وكشف حساب، مخزون وتنبيه بالأصناف القريبة من النفاذ، تقرير يومي للمبيعات والخزينة والأرباح، وطباعة فاتورة البيع.",
+  "url": "https://adelsamir699-maker.github.io/mizan-pharma-site/pharma/"
+}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: only light;
+  --green-1: #16294f;
+  --green-2: #0f1d3a;
+  --green-3: #091226;
+  --ink: #152238;
+  --ink-2: #55617a;
+  --gold: #d4af37;
+  --gold-2: #e6c65c;
+  --cream: #f6f3ea;
+  --hairline: #e6e1d3;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: #f6f3ea; }
+body { font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; background: #f6f3ea; color: var(--ink); line-height: 1.8; }
+.wrap { max-width: 880px; margin: 0 auto; padding: 24px 20px 64px; }
+
+.hero { background: linear-gradient(165deg, var(--green-1) 0%, var(--green-2) 55%, var(--green-3) 100%); border: 1px solid #233c6b; border-radius: 24px; padding: 40px 24px 36px; text-align: center; color: #e6c65c; }
+.hero img.logo { width: 124px; height: 124px; border-radius: 50%; border: 3px solid var(--gold); box-shadow: 0 6px 24px rgba(0,0,0,.35); object-fit: cover; }
+.hero .kicker { display: inline-block; margin-top: 14px; font-size: 13px; font-weight: 700; color: #101f3c; background: var(--gold-2); border-radius: 999px; padding: 3px 14px; }
+.hero h1 { font-size: 40px; font-weight: 800; color: var(--gold-2); margin-top: 10px; line-height: 1.35; }
+.hero .tag { font-size: 16px; color: #cdd8ee; margin-top: 6px; }
+.hero .intro { font-size: 15px; color: #dbe3f2; max-width: 520px; margin: 18px auto 0; }
+.btn-gold { display: inline-block; margin-top: 22px; max-width: 100%; white-space: normal; text-align: center; line-height: 1.6; background: #d4af37 !important; background-image: none !important; color: #101f3c !important; -webkit-text-fill-color: #101f3c !important; forced-color-adjust: none; font-weight: 700; font-size: 16px; padding: 14px 28px; border-radius: 10px; text-decoration: none; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+.btn-gold:hover { filter: brightness(1.06); }
+.hero-links { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 10px 18px; justify-content: center; font-size: 14px; }
+.hero-links a { color: var(--gold-2); text-decoration: none; border-bottom: 1px dotted rgba(230,198,92,.6); }
+
+section { margin-top: 44px; }
+h2 { font-size: 24px; font-weight: 800; color: var(--ink); padding-bottom: 10px; margin-bottom: 18px; border-bottom: 2px solid var(--gold); display: inline-block; }
+p.lead { font-size: 15px; color: var(--ink-2); margin-bottom: 14px; }
+
+.features { display: grid; gap: 12px; grid-template-columns: 1fr; }
+@media (min-width: 768px) { .features { grid-template-columns: 1fr 1fr; } }
+.feature { background: #fff; border: 1px solid var(--hairline); border-right: 4px solid var(--gold); border-radius: 12px; padding: 14px 18px; }
+.feature h3 { font-size: 16px; font-weight: 700; color: var(--ink); }
+.feature p { font-size: 14px; color: var(--ink-2); margin-top: 2px; }
+
+.steps { counter-reset: step; display: grid; gap: 12px; }
+.step { background: #fff; border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 18px; font-size: 15px; }
+.step::before { counter-increment: step; content: counter(step); display: inline-block; width: 26px; height: 26px; line-height: 26px; text-align: center; background: var(--green-2); color: var(--gold-2); border-radius: 50%; font-weight: 700; margin-left: 10px; }
+
+.band { margin: 30px 0; padding: 22px 18px; border-radius: 18px; text-align: center; background: linear-gradient(165deg,#16294f,#0f1d3a); border: 1.5px solid var(--gold); color: #fff; }
+.band h2 { margin: 0 0 8px; font-size: 22px; color: var(--gold-2); border: 0; padding: 0; display: block; }
+.band p { margin: 0 0 14px; font-size: 15px; line-height: 1.8; color: #e8ebf3; }
+.band a.btn-band { display: block; padding: 14px; border-radius: 12px; font-weight: 800; font-size: 16px; text-decoration: none; color: #16294f; background: linear-gradient(180deg,#e6c65c,#d4af37); }
+.band .band-alt { display: block; margin-top: 10px; font-size: 14px; color: #cdd8ee; text-decoration: underline; }
+
+.cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; align-items: center; }
+.btn-green { background: var(--green-2); color: var(--gold-2); font-weight: 700; font-size: 15px; padding: 12px 24px; border-radius: 10px; text-decoration: none; border: none; }
+.btn-outline { display: inline-block; max-width: 100%; white-space: normal; text-align: center; line-height: 1.6; background: #fff; color: var(--green-1); font-weight: 700; font-size: 15px; padding: 12px 24px; border-radius: 10px; text-decoration: none; border: 1.5px solid var(--green-1); }
+.phone-line { font-size: 15px; margin-top: 14px; }
+.phone-line bdi { font-weight: 800; color: var(--green-1); }
+
+footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--hairline); font-size: 13px; color: var(--ink-2); text-align: center; }
+footer a { color: var(--green-1); text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hero">
+    <img class="logo" src="logo.png" alt="شعار ميزان فارما" width="124" height="124">
+    <div class="kicker">نسخة الصيدليات من ميزان</div>
+    <h1>ميزان فارما — نظام إدارة الصيدلية</h1>
+    <p class="tag">بيع بالشريط أو العلبة، صلاحية وبونص المورد، مديونيات العملاء، وتقرير يومي — في برنامج واحد</p>
+    <p class="intro">ميزان فارما بيشتغل من المتصفح على الكمبيوتر والموبايل، وبيجمع شغل الصيدلية كله في مكان واحد: الفواتير، المخزون، الصلاحية، الخزينة، وحسابات العملاء والموردين.</p>
+    <a class="btn-gold" href="https://wa.me/201002655282?text=%D8%B9%D8%A7%D9%8A%D8%B2%20%D8%A3%D8%B9%D8%B1%D9%81%20%D8%A3%D9%83%D8%AA%D8%B1%20%D8%B9%D9%86%20%D9%85%D9%8A%D8%B2%D8%A7%D9%86%20%D9%81%D8%A7%D8%B1%D9%85%D8%A7" rel="noopener">اطلب تفعيل حساب صيدليتك على واتساب</a>
+    <div class="hero-links">
+      <a href="https://adelsamir699-maker.github.io/mizan-pharma-site/">دخول العملاء</a>
+      <a href="https://adelsamir1942-debug.github.io/mzan-page/">برنامج ميزان للمحاسبة والمخازن</a>
+    </div>
+  </div>
+
+  <section id="for-who">
+    <h2>لمين البرنامج</h2>
+    <p class="lead">لصاحب الصيدلية اللي عايز يعرف شغله بالأرقام من غير ما يقعد يجمع دفاتر: صيدلية واحدة أو أكتر، بمستخدم واحد أو فريق كامل، وكل واحد بصلاحيته.</p>
+    <p class="lead">البرنامج مبني على ميزان، ونسخة الصيدلية مخصّصة لللي بيتباع بالشريط والعلبة، وللصلاحية وبونص المورد، ولحسابات العملاء اللي بياخدوا بالآجل.</p>
+  </section>
+
+  <section id="features">
+    <h2>إيه اللي بيعمله ميزان فارما</h2>
+    <div class="features">
+      <div class="feature"><h3>بيع بالشريط أو العلبة على نفس الفاتورة</h3><p>الصنف بيتسجّل بعدد الشرائط في العلبة، والعميل ياخد شريط أو علبة، والاتنين يتحسبوا صح في نفس الفاتورة.</p></div>
+      <div class="feature"><h3>صلاحية الأدوية</h3><p>تاريخ الصلاحية على كل صنف، وقايمة بالأصناف القريبة من الانتهاء قبل ما تقف على الرف.</p></div>
+      <div class="feature"><h3>بونص المورد</h3><p>البونص بيتسجّل في فاتورة الشراء وبيظهر في تقرير المشتريات، فتعرف تكلفة الصنف الحقيقية.</p></div>
+      <div class="feature"><h3>مديونيات العملاء وكشف حساب</h3><p>رصيد كل عميل وحركته في كشف حساب واضح، مع التسديد الجزئي ومراجعة الحساب في أي وقت.</p></div>
+      <div class="feature"><h3>تقرير يومي للمبيعات والخزينة والأرباح</h3><p>مبيعات اليوم ومشتريات اليوم ومصروفات اليوم وصافي الربح، على لوحة واحدة تفتحها في ثانية.</p></div>
+      <div class="feature"><h3>المخزون والأصناف القريبة من النفاذ</h3><p>رصيد كل صنف وحد الطلب بتاعه، وقايمة بالأصناف اللي محتاجة طلب من المورد.</p></div>
+      <div class="feature"><h3>طباعة فاتورة البيع</h3><p>اطبع فاتورة البيع بضغطة من الكمبيوتر أو الموبايل، ووصل للعميل نسخته.</p></div>
+      <div class="feature"><h3>كاشير وسكانر باركود</h3><p>ابحث بالكود أو امسح الباركود، والصنف يدخل الفاتورة على طول بالسعر والكمية.</p></div>
+      <div class="feature"><h3>خزينة ومحافظ وبنوك</h3><p>النقدية والمحافظ الإلكترونية والبنوك وإنستا باي في شاشة واحدة، مع التحويل بين الحسابات.</p></div>
+      <div class="feature"><h3>مستخدمين وصلاحيات وسجل عمليات</h3><p>كل مستخدم بصلاحيته، وكل عملية متسجلة في سجل التدقيق بالوقت والمستخدم.</p></div>
+    </div>
+  </section>
+
+  <section id="how">
+    <h2>تبدأ إزاي</h2>
+    <div class="steps">
+      <div class="step">ابعت رسالة واتساب على <bdi>01002655282</bdi> واطلب تفعيل حساب صيدليتك.</div>
+      <div class="step">نضبط معاك الأصناف والمخزن والمستخدمين، ونسجّل الصلاحيات وبيانات الموردين.</div>
+      <div class="step">تبدأ تبيع من الكاشير، وتتابع يومك من لوحة التحكم والتقارير.</div>
+    </div>
+    <div class="cta-row">
+      <a class="btn-green" href="https://wa.me/201002655282?text=%D8%B9%D8%A7%D9%8A%D8%B2%20%D8%A3%D8%B9%D8%B1%D9%81%20%D8%A3%D9%83%D8%AA%D8%B1%20%D8%B9%D9%86%20%D9%85%D9%8A%D8%B2%D8%A7%D9%86%20%D9%81%D8%A7%D8%B1%D9%85%D8%A7" rel="noopener">واتساب</a>
+      <a class="btn-outline" href="https://adelsamir699-maker.github.io/mizan-pharma-site/">دخول العملاء</a>
+    </div>
+    <p class="phone-line">أو كلّمنا على <bdi>01002655282</bdi></p>
+  </section>
+
+  <div class="band">
+    <h2>شوف ميزان فارما شغال</h2>
+    <p>فيديوهات الشرح على قناة ميزان على يوتيوب، وفي قائمة مخصّصة لفارما.</p>
+    <a class="btn-band" href="https://www.youtube.com/playlist?list=PLaeAYtO2DSO0" rel="noopener">قائمة ميزان فارما على يوتيوب</a>
+    <a class="band-alt" href="https://www.youtube.com/channel/UCWcZs66Pc_5Lyx4EhnuGJVA" rel="noopener">قناة ميزان</a>
+  </div>
+
+  <section id="faq">
+    <h2>أسئلة شائعة</h2>
+    <div class="features">
+      <div class="feature"><h3>البرنامج بيشتغل على إيه؟</h3><p>برنامج سحابي على المتصفح، يشتغل على الكمبيوتر والموبايل من أي مكان.</p></div>
+      <div class="feature"><h3>بيتعامل مع الشريط والعلبة؟</h3><p>أيوه، الصنف بيتسجّل بعدد الشرائط في العلبة، والبيع يتحسب بالشريط أو العلبة على نفس الفاتورة.</p></div>
+      <div class="feature"><h3>بيتابع الصلاحية وبونص المورد؟</h3><p>أيوه، تاريخ الصلاحية على كل صنف مع تنبيه بالأصناف القريبة من الانتهاء، والبونص بيتسجّل في فاتورة الشراء.</p></div>
+      <div class="feature"><h3>فيه أكتر من مستخدم؟</h3><p>أيوه، كل مستخدم بحساب وصلاحية، وصاحب الصيدلية بيشوف سجل العمليات.</p></div>
+      <div class="feature"><h3>أقدر أجربه قبل ما أبدأ؟</h3><p>اطلب تفعيل حساب صيدليتك على واتساب <bdi>01002655282</bdi> ونرتب معاك التجربة.</p></div>
+      <div class="feature"><h3>بيانات الصيدلية بتتخزن فين؟</h3><p>على قاعدة بيانات سحابية، وكل صيدلية حسابها وبياناتها منفصلة.</p></div>
+    </div>
+  </section>
+
+  <div class="band">
+    <h2>عندك صيدلية وعايز تشوف البرنامج؟</h2>
+    <p>ابعتلنا على واتساب، وهنرتب معاك عرض للبرنامج على شغل صيدليتك.</p>
+    <a class="btn-band" href="https://wa.me/201002655282?text=%D8%B9%D8%A7%D9%8A%D8%B2%20%D8%A3%D8%B9%D8%B1%D9%81%20%D8%A3%D9%83%D8%AA%D8%B1%20%D8%B9%D9%86%20%D9%85%D9%8A%D8%B2%D8%A7%D9%86%20%D9%81%D8%A7%D8%B1%D9%85%D8%A7" rel="noopener">واتساب 01002655282</a>
+    <a class="band-alt" href="https://adelsamir1942-debug.github.io/mzan-page/marketers.html">انضم لشركاء ميزان</a>
+  </div>
+
+  <footer>
+    <p>ميزان فارما | نظام إدارة الصيدلية</p>
+    <p style="margin-top:8px">
+      <a href="https://adelsamir1942-debug.github.io/mzan-page/">برنامج ميزان</a> ·
+      <a href="https://adelsamir1942-debug.github.io/mzan-page/marketers.html">شركاء ميزان</a> ·
+      <a href="https://www.facebook.com/61596906764181">فيسبوك</a> ·
+      <a href="https://www.youtube.com/playlist?list=PLaeAYtO2DSO0">يوتيوب</a> ·
+      <a href="https://wa.me/201002655282?text=%D8%B9%D8%A7%D9%8A%D8%B2%20%D8%A3%D8%B9%D8%B1%D9%81%20%D8%A3%D9%83%D8%AA%D8%B1%20%D8%B9%D9%86%20%D9%85%D9%8A%D8%B2%D8%A7%D9%86%20%D9%81%D8%A7%D8%B1%D9%85%D8%A7">واتساب</a>
+    </p>
+  </footer>
+
+</div>
+</body>
+</html>
