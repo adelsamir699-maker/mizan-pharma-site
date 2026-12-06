@@ -9599,19 +9599,38 @@ function saveSettings() {
   function fillUnitSelect(sel, current) {
     const apply = (unitsArr) => {
       const list = [];
-      /* بناء 13: المصدر هو وحدات الشركة المحفوظة. شركة جديدة فاضية fully بتاخد
-         الافتراضات الصيدلانية للعرض فقط، من غير ما نحقنها تاني في الإعدادات. */
-      seedUnitsForNewOrg(unitsArr).forEach((u) => {
-        const n = (u && (typeof u === "string" ? u : (u.name || u.symbol))) || u;
-        if (n && list.indexOf(n) === -1) list.push(n);
-      });
+      const push = (n) => {
+        const s = String(n == null ? "" : n).trim();
+        if (s && list.indexOf(s) === -1) list.push(s);
+      };
+      const norm = (u) => (u && (typeof u === "string" ? u : (u.name || u.symbol))) || u;
+      /* بناء 417/104: المصدر هو وحدات الشركة المحفوظة. شركة جديدة فاضية fully بتاخد
+         الافتراضات للعرض فقط، من غير ما نحقنها تاني في الإعدادات. */
+      seedUnitsForNewOrg(unitsArr).forEach((u) => push(norm(u)));
+      /* بناء 417/104: الوحدات المحفوظة على الجهاز وما اترفعتش للسحابة (معلّقة) بتظهر هنا
+         كمان — قبل كده شاشة الضبط كانت بتعرضها وشاشة الصنف ما كانتش شايفاها، فخانة
+         «وحدة القياس» تطلع فاضية مع إن الوحدات موجودة قدام المستخدم في الإعدادات. */
       try {
-        (products || []).forEach((p) => {
-          const n = String((p && p.unit) || "").trim();
-          if (n && list.indexOf(n) === -1) list.push(n);
-        });
+        const pend = (typeof settReadPending === "function") ? settReadPending("c") : null;
+        if (pend && Array.isArray(pend.units)) pend.units.forEach((u) => push(norm(u)));
       } catch (e) { }
-      if (current && list.indexOf(current) === -1) list.push(current);
+      try {
+        (products || []).forEach((p) => push(p && p.unit));
+      } catch (e) { }
+      push(current);
+      /* بناء 417/104: مفيش أي وحدة في أي مصدر ⇒ رسالة واضحة بدل خانة إجبارية مسدودة.
+         مفيش وحدة مُختلقة هنا — القيمة بتفضل فاضية والرسالة بتقول يروح فين. */
+      if (!list.length) {
+        try {
+          const el = $(sel);
+          el.innerHTML = "";
+          const opt = document.createElement("option");
+          opt.value = "";
+          opt.textContent = "لا توجد وحدات محفوظة — أضفها من: إعدادات مؤسستك ← وحدات القياس";
+          el.appendChild(opt);
+        } catch (e) { }
+        return;
+      }
       fillSelect(sel, list, current != null && list.indexOf(current) !== -1 ? current : (list[0] || ""));
     };
     apply((csetData && csetData.units) || (ssetData && ssetData.units));
