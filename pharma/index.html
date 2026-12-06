@@ -87,6 +87,15 @@ p.lead { font-size: 15px; color: var(--ink-2); margin-bottom: 14px; }
 
 footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--hairline); font-size: 13px; color: var(--ink-2); text-align: center; }
 footer a { color: var(--green-1); text-decoration: underline; }
+.series { display: grid; gap: 12px; grid-template-columns: 1fr; }
+@media (min-width: 768px) { .series { grid-template-columns: 1fr 1fr; } }
+.ep { background: #fff; border: 1px solid var(--hairline); border-right: 4px solid var(--green-1); border-radius: 12px; padding: 14px 18px; display: flex; flex-direction: column; gap: 4px; }
+.ep .ep-n { display: inline-block; align-self: flex-start; font-size: 12px; font-weight: 700; color: #101f3c; background: var(--gold-2); border-radius: 999px; padding: 1px 10px; }
+.ep h3 { font-size: 16px; font-weight: 700; color: var(--ink); margin-top: 2px; }
+.ep p { font-size: 14px; color: var(--ink-2); }
+.ep a { margin-top: 6px; font-size: 14px; font-weight: 700; color: var(--green-1); text-decoration: underline; }
+.series-note { font-size: 14px; color: var(--ink-2); margin-top: 14px; }
+.series-note a { color: var(--green-1); text-decoration: underline; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -147,6 +156,45 @@ footer a { color: var(--green-1); text-decoration: underline; }
     <a class="btn-band" href="https://www.youtube.com/playlist?list=PLaeAYtO2DSO0" rel="noopener">قائمة ميزان فارما على يوتيوب</a>
     <a class="band-alt" href="https://www.youtube.com/channel/UCWcZs66Pc_5Lyx4EhnuGJVA" rel="noopener">قناة ميزان</a>
   </div>
+
+  <section id="series">
+    <h2>سلسلة شرح ميزان فارما</h2>
+    <p class="lead">شرح البرنامج حلقة بحلقة: كل حلقة بتوضّح جزء من شغل الصيدلية على ميزان فارما، من البيع بالشريط والعلبة لحد الجرد والتقارير.</p>
+    <div class="series">
+      <div class="ep">
+        <span class="ep-n">الحلقة 1</span>
+        <h3>بونص المورد وصلاحية الأدوية</h3>
+        <p>إزاي تسجّل بونص المورد على فاتورة الشراء، وتتابع صلاحية الأدوية قبل ما تنتهي على الرف.</p>
+        <a href="https://youtu.be/e2yXLWdnvao" rel="noopener">شاهد الحلقة على يوتيوب</a>
+      </div>
+      <div class="ep">
+        <span class="ep-n">الحلقة 2</span>
+        <h3>بتبيع بالشريط والعلبة؟ كاشير صيدلية</h3>
+        <p>بيع بالشريط أو العلبة على نفس الفاتورة، والصنف بيتحسب بعدد الشرائط في العلبة.</p>
+        <a href="https://youtu.be/eGUoXqDvmeE" rel="noopener">شاهد الحلقة على يوتيوب</a>
+      </div>
+      <div class="ep">
+        <span class="ep-n">الحلقة 3</span>
+        <h3>حسابات العملاء والآجل بدل الدفتر</h3>
+        <p>رصيد كل عميل وحركته في كشف حساب واضح، بدل الدفتر والورق.</p>
+        <a href="https://youtu.be/VlyG_hd0MA8" rel="noopener">شاهد الحلقة على يوتيوب</a>
+      </div>
+      <div class="ep">
+        <span class="ep-n">الحلقة 4</span>
+        <h3>تقرير المبيعات وأرباح الصيدلية اليومية وقفل الوردية</h3>
+        <p>مبيعات اليوم وأرباحه وقفل الوردية من لوحة واحدة.</p>
+        <a href="https://youtu.be/7AiZm9QHYJ8" rel="noopener">شاهد الحلقة على يوتيوب</a>
+      </div>
+      <div class="ep">
+        <span class="ep-n">الحلقة 5</span>
+        <h3>جرد المخزون وإدارة أصناف الصيدلية</h3>
+        <p>جرد المخزون وأصناف الصيدلية وحد الطلب لكل صنف.</p>
+        <a href="https://youtu.be/8yd97YlbekQ" rel="noopener">شاهد الحلقة على يوتيوب</a>
+      </div>
+      <!-- حلقة جديدة: انسخ كارت <div class="ep"> أعلاه، وحدّث الرقم والعنوان والسطر والرابط -->
+    </div>
+    <p class="series-note">نفس المحتوى موجود على <a href="https://www.youtube.com/channel/UCWcZs66Pc_5Lyx4EhnuGJVA" rel="noopener">قناة ميزان على يوتيوب</a>، وبنضيف الحلقات الجديدة هنا أول ما تنزل.</p>
+  </section>
 
   <section id="faq">
     <h2>أسئلة شائعة</h2>
