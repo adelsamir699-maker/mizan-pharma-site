@@ -35433,7 +35433,12 @@ const pwEye = document.getElementById("btnShowPass");
   /* build 405: enter the program on device data when the network is down. */
   function enterOfflineProgram() {
     try { A.online = false; } catch (e) { }
-    try { setDbStatus("🔴 بدون اتصال — البيع شغال، والرفع لما الشبكة ترجع"); } catch (e) { }
+    /* بناء 96: في فارما البيع مقفول أوفلاين بالتصميم (فحص الوصفة/الدفعات fail-closed)،
+       فالشريط ما يقولش «البيع شغال» وهو مش شغال. ميزان المحاسبة زي ما هو بالحرف. */
+    try {
+      if (window.PHARMA) setDbStatus("🔴 بدون اتصال — البرنامج فتح، لكن البيع محتاج اتصال لحد ما بيانات الصيدلية تتحمّل");
+      else setDbStatus("🔴 بدون اتصال — البيع شغال، والرفع لما الشبكة ترجع");
+    } catch (e) { }
     try {
       var pOff = DATA.getProfile();
       setUserInfo("👤 " + (pOff && pOff.full_name ? pOff.full_name : (DATA.email ? DATA.email() : "")) + " | الصلاحية: " + roleLabel(pOff));
@@ -35441,7 +35446,10 @@ const pwEye = document.getElementById("btnShowPass");
       refreshSyncButtons();
     } catch (e) { }
     initApp();
-    try { toast("البرنامج شغال بدون إنترنت — أي بيع بيتحفظ على الجهاز وهيرفع لوحده لما الشبكة ترجع.", "warning"); } catch (e) { }
+    try {
+      if (window.PHARMA) toast("البرنامج فتح بدون إنترنت. البيع في فارما محتاج اتصال لحد ما بيانات الصيدلية تتحمّل — جرّب تاني لما الشبكة ترجع.", "warning");
+      else toast("البرنامج شغال بدون إنترنت — أي بيع بيتحفظ على الجهاز وهيرفع لوحده لما الشبكة ترجع.", "warning");
+    } catch (e) { }
   }
 
   document.addEventListener("DOMContentLoaded", init);
