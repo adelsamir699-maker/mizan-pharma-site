@@ -2342,6 +2342,7 @@
   }
 
   function accountsSyncInit() {
+    try { repairEquityRootType(); } catch (e) { }
     accountsPushGen++;
     if (accountsPushTimer) { clearTimeout(accountsPushTimer); accountsPushTimer = null; }
     const waiters = accountsPushWaiters;
@@ -18952,7 +18953,7 @@ id: nextVoucherId(),
   // الباقي في السيارة بالتكلفة اللي اتحمّلت بيها بالحرف (مش بمتوسط النهاردة)
   function vanReturnedCost(trip) {
     return round2(((trip && trip.loaded) || []).reduce((acc, l) => {
-      const rem = Math.max(0, round2((Number(l.qty) || 0) - vanTripSoldQty(trip, l.productId)));
+      const rem = Math.max(0, round2((Number(l.qty) || 0) - vanTripNetSoldQty(trip, l.productId)));
       return acc + rem * (Number(l.cost) || 0);
     }, 0));
   }
@@ -19806,6 +19807,30 @@ id: nextVoucherId(),
     let q = 0;
     vanTripSales(trip).forEach((s) => (s.items || []).forEach((it) => { if (Number(it.productId) === Number(pid)) q += Number(it.qty) || 0; }));
     return Math.round(q * 100) / 100;
+  }
+  /* بناء 414: مرتجع البيع من رحلة سيارة كان بيتحسب مبيع لسه. الصافي = المبيع - المرتجعات. */
+  function vanTripReturns(trip) {
+    const out = [];
+    vanTripSales(trip).forEach((s) => {
+      (saleReturns || []).forEach((r) => { if (retLinkedId(r, true) === Number(s && s.id)) out.push(r); });
+    });
+    return out;
+  }
+  function vanTripReturnedQty(trip, pid) {
+    let q = 0;
+    vanTripReturns(trip).forEach((r) => (r.items || []).forEach((it) => {
+      const ipid = (it && it.productId != null) ? it.productId : (it && it.product_id);
+      if (Number(ipid) === Number(pid)) q += Number(it.qty) || 0;
+    }));
+    return Math.round(q * 100) / 100;
+  }
+  function vanTripReturnedCost(trip) {
+    let c = 0;
+    vanTripReturns(trip).forEach((r) => (r.items || []).forEach((it) => { c += Number(it && it.costTotal) || 0; }));
+    return Math.round(c * 100) / 100;
+  }
+  function vanTripNetSoldQty(trip, pid) {
+    return Math.max(0, Math.round((vanTripSoldQty(trip, pid) - vanTripReturnedQty(trip, pid)) * 100) / 100);
   }
   function vanTripExpenses(trip) { return (trip && trip.expenses ? trip.expenses : []); }
   function vanTripExpensesTotal(trip) {
@@ -21139,8 +21164,13 @@ id: nextVoucherId(),
     if (!vanCanSettle(trip)) { toast("التصفية لصاحب الشركة/المدير أو مندوب الرحلة نفسه.", "warning"); return; }
     const wh = $("#vanSettleWh");
     wh.innerHTML = "";
-    warehouseList().forEach((w) => { const o = document.createElement("option"); o.value = w; o.textContent = w; wh.appendChild(o); });
+    /* بناء 414: العربية نفسها ما تبقاش مخزن رجوع - وضع بيع السيارة كان بيخلي القائمة العربية،
+       فالتصفية تحط الباقي في العربية وتترحل قيد رجوع للمخزن في نفس الوقت. الوجهة دايما مخزن حقيقي. */
+    const carsNow = (function () { try { return vanCarNames(); } catch (e) { return []; } })();
+    const whOpts = warehouseList().filter((w) => carsNow.indexOf(w) < 0);
+    (whOpts.length ? whOpts : WAREHOUSES.slice()).forEach((w) => { const o = document.createElement("option"); o.value = w; o.textContent = w; wh.appendChild(o); });
     wh.value = trip.loadWarehouse || vanMainWh();
+    if (carsNow.indexOf(String(wh.value)) >= 0) wh.value = vanMainWh();
     /* D4: لو مخزن التحميل مش في القايمة (المندوب شايف عربيته بس) كانت القايمة تفضل فاضية والتصفية تترفض بصمت. */
     if (!wh.value && wh.options.length) wh.value = wh.options[0].value;
     try {
@@ -21173,7 +21203,7 @@ id: nextVoucherId(),
   function vanTripRemainLines(trip) {
     const out = [];
     ((trip && trip.loaded) || []).forEach((l) => {
-      const qty = Math.max(0, round2((Number(l.qty) || 0) - vanTripSoldQty(trip, l.productId)));
+      const qty = Math.max(0, round2((Number(l.qty) || 0) - vanTripNetSoldQty(trip, l.productId)));
       if (!(qty > 0)) return;
       const p = (products || []).find((x) => Number(x.id) === Number(l.productId));
       const cost = Number(l.cost) || 0;
@@ -21218,7 +21248,7 @@ id: nextVoucherId(),
     const diff = Math.round((counted - expected) * 100) / 100;
     // 🆕 262: كشف حساب العهدة — بضاعة + نقد
     const loadCost = vanLoadedCost(trip);
-    const soldCost = vanTripSoldCost(trip);
+    const soldCost = round2(vanTripSoldCost(trip) - vanTripReturnedCost(trip));
     const goodsLeft = vanReturnedCost(trip);
     const left = round2(-diff);   // موجب = عليه · سالب = له
     const odoEnd = Math.round((parseMoney(($("#vanSettleOdo") && $("#vanSettleOdo").value) || 0) || 0) * 100) / 100;
@@ -21279,7 +21309,7 @@ id: nextVoucherId(),
     (trip.loaded || []).forEach((l) => {
       const p = products.find((x) => Number(x.id) === Number(l.productId));
       if (!p) return;
-      const rem = Math.max(0, Math.round((vanTripLoadedQty(trip, p.id) - vanTripSoldQty(trip, p.id)) * 100) / 100);
+      const rem = Math.max(0, Math.round((vanTripLoadedQty(trip, p.id) - vanTripNetSoldQty(trip, p.id)) * 100) / 100);
       if (rem > 0) { vanMoveStock(p, trip.carName, wh, rem); returned++; }
     });
     saveProducts();
@@ -21544,11 +21574,11 @@ id: nextVoucherId(),
 
   function vanTripRemainQty(trip) {
     return round2(((trip && trip.loaded) || []).reduce((m, l) =>
-      m + Math.max(0, round2((Number(l.qty) || 0) - vanTripSoldQty(trip, l.productId))), 0));
+      m + Math.max(0, round2((Number(l.qty) || 0) - vanTripNetSoldQty(trip, l.productId))), 0));
   }
   function vanTripRemainSaleValue(trip) {
     return round2(((trip && trip.loaded) || []).reduce((m, l) => {
-      const rem = Math.max(0, round2((Number(l.qty) || 0) - vanTripSoldQty(trip, l.productId)));
+      const rem = Math.max(0, round2((Number(l.qty) || 0) - vanTripNetSoldQty(trip, l.productId)));
       return m + rem * (Number(l.price) || 0);
     }, 0));
   }
@@ -23376,7 +23406,7 @@ id: nextVoucherId(),
       try {
         let root = equityRootAcc();
         if (!root) {
-          root = { id: nextAccountId(), code: "3", nameAr: "حقوق الملكية", type: "equity", parentId: 0, openingBalance: 0, isActive: true };
+          root = { id: nextAccountId(), code: "3", nameAr: "حقوق الملكية", type: "group", parentId: 0, openingBalance: 0, isActive: true };
           accounts.push(root);
         }
         let parent = dep ? equityAccountByCode("3.1", "رأس المال") : equityAccountByCode("3.3", "مسحوبات الشركاء");
@@ -25412,6 +25442,19 @@ id: nextVoucherId(),
   function cacheOwners(list) { try { localStorage.setItem(LS_OWNERS, JSON.stringify(list || [])); } catch (e) {} }
   function cachedOwners() { try { return JSON.parse(localStorage.getItem(LS_OWNERS) || "[]") || []; } catch (e) { return []; } }
   function isEquityAcc(a) { return !!a && String(a.type || "").toLowerCase() === "equity"; }
+  /* بناء 414: الجذر 3 لازم نوعه group (قيد قاعدة البيانات: الحساب الرئيسي 3 لازم يكون مجموعة).
+     أي صف اتحفظ بنوع equity كان بيرفض رفع كل دليل الحسابات بخطأ 23514 ويفضل معلّق للأبد. */
+  function repairEquityRootType() {
+    let fixed = 0;
+    (accounts || []).forEach((a) => {
+      if (!a || Number(a.parentId) !== 0) return;
+      if (String(a.code || "").trim() !== "3") return;
+      if (String(a.type || "").toLowerCase() === "group") return;
+      a.type = "group";
+      fixed++;
+    });
+    return fixed;
+  }
   function equityRootAcc() { return accounts.find((a) => isEquityAcc(a) && Number(a.parentId) === 0) || null; }
   function equityAccountByCode(code, name) {
     return accounts.find((a) => isEquityAcc(a) && String(a.code) === String(code)) ||
@@ -25440,7 +25483,7 @@ id: nextVoucherId(),
     // الحل: ننشئ الجذر القياسي لو ناقص قبل أي حاجة.
     let root = equityRootAcc();
     if (!root) {
-      root = { id: nextAccountId(), code: "3", nameAr: "حقوق الملكية", type: "equity", parentId: 0, openingBalance: 0, isActive: true };
+      root = { id: nextAccountId(), code: "3", nameAr: "حقوق الملكية", type: "group", parentId: 0, openingBalance: 0, isActive: true };
       accounts.push(root);
     }
     let capital = equityAccountByCode("3.1", "رأس المال");
