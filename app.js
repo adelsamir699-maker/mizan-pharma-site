@@ -28123,6 +28123,9 @@ id: nextVoucherId(),
     try {
       const bcb = document.getElementById("btnClientBackup");
       if (bcb) bcb.hidden = !isCompanyOwnerAcct();
+      /* بناء 99: الاستعادة من ملف لصاحب الشركة فقط (زي النسخة الاحتياطية) */
+      const bcr = document.getElementById("btnClientRestore");
+      if (bcr) bcr.hidden = !isCompanyOwnerAcct();
     } catch (e) { }
     /* 🧱 بناء 56: تعبئة اختيار التذكير + تاريخ آخر نسخة + إظهار/إخفاء الشريط */
     try { fillBackupReminderUi(); } catch (e) { }
@@ -29063,79 +29066,177 @@ id: nextVoucherId(),
     try { fillBackupReminderUi(); } catch (e) { renderBackupReminder(); }
   }
 
-  // ================== نسخة احتياطية واستعادة للعميل (شركته فقط) ==================
-  function backupData() {
-    if (A.online && DATA && DATA.clientExport) {
-      toast("جارٍ تجهيز نسخة احتياطية من بيانات شركتك...", "info");
-      DATA.clientExport().then((pack) => {
-        if (!pack) throw new Error("لا توجد بيانات لشركتك");
-        const blob = new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" });
+  function safeFilePart(s) {
+    return String(s == null ? "" : s)
+      .replace(/[\\/:*?"<>|\r\n\t]+/g, "-")
+      .replace(/[\u0000-\u001f\u007f]+/g, "")
+      .replace(/\s+/g, " ")
+      .replace(/\s*-\s*/g, "-")
+      .replace(/-{2,}/g, "-")
+      .replace(/^[-. ]+|[-. ]+$/g, "")
+      .trim()
+      .slice(0, 80) || "mizan";
+  }
+  function backupFileName(pack, suffix) {
+    const orgNm = safeFilePart(
+      (pack && pack.org && (pack.org.name || pack.org.org_name)) ||
+      (settings && settings.orgName) || "mizan"
+    );
+    return "باك اب - " + orgNm + " - " + todayISO() + (suffix || "") + ".json";
+  }
+  function downloadBlob(blob, name) {
+    return new Promise((resolve, reject) => {
+      try {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        // بناء 55: اسم الملف = اسم الشركة + تاريخ التنزيل (مثال: CompanyName_2026-12-04.json)
-        const orgNm = (((pack.org && (pack.org.name || pack.org.org_name)) || (settings && settings.orgName) || "mizan") + "")
-          .replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim() || "mizan";
-        a.download = orgNm + "_" + todayISO() + ".json";
+        a.download = name;
+        document.body.appendChild(a);
         a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-        addActivity("نسخ احتياطي", "تصدير نسخة احتياطية من بيانات مؤسستي");
-        toast("تم تنزيل نسخة احتياطية من بيانات شركتك (JSON).", "success");
-        try { stampBackupTaken(); } catch (e) { }
-      }).catch((e) => toast("خطأ: " + (e.message || e), "error"));
-      return;
+        setTimeout(() => { URL.revokeObjectURL(a.href); try { a.remove(); } catch (e) { } }, 4000);
+        resolve("downloads");
+      } catch (e) { reject(e); }
+    });
+  }
+  // يحفظ ملف JSON في المكان اللي يختاره المستخدم (لو المتصفح بيدعم الاختيار)، وإلا التنزيلات
+  function saveJsonFileToChosenPlace(jsonStr, name) {
+    const blob = new Blob([jsonStr], { type: "application/json" });
+    if (window.showSaveFilePicker) {
+      return window.showSaveFilePicker({
+        suggestedName: name,
+        types: [{ description: "JSON", accept: { "application/json": [".json"] } }]
+      }).then((handle) => handle.createWritable().then((w) => w.write(blob).then(() => w.close())))
+        .then(() => "chosen")
+        .catch((e) => {
+          if (e && e.name === "AbortError") { const ae = new Error("cancelled"); ae.cancelled = true; throw ae; }
+          return downloadBlob(blob, name);
+        });
     }
-    const pack = {
+    return downloadBlob(blob, name);
+  }
+  function backupData() {
+    const offlinePack = () => ({
       exportedAt: new Date().toISOString(),
-      settings: settings,
-      customers: customers,
-      txs: txs,
-      products: products,
-      sales: sales,
-      purchases: purchases,
-      saleReturns: saleReturns,
-      purchaseReturns: purchaseReturns,
-      treasury: treasury,
-      suppliers: suppliers,
-      supplierTxs: supplierTxs,
-      accounts: accounts,
-      journalEntries: journalEntries,
-      users: users,
-      vouchers: vouchers,
-      activity: activity
-    };
-    const blob = new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "mizan-web-backup-" + todayISO() + ".json";
-    a.click();
-    URL.revokeObjectURL(a.href);
-    addActivity("نسخ احتياطي", "تصدير نسخة احتياطية كاملة من البيانات");
-    toast("تم تنزيل النسخة الاحتياطية (JSON).", "success");
+      org: { id: (DATA && DATA.org && DATA.org() ? DATA.org().id : null), name: (settings && settings.orgName) || "" },
+      settings: settings, customers: customers, txs: txs, products: products, sales: sales,
+      purchases: purchases, saleReturns: saleReturns, purchaseReturns: purchaseReturns,
+      treasury: treasury, suppliers: suppliers, supplierTxs: supplierTxs, accounts: accounts,
+      journalEntries: journalEntries, users: users, vouchers: vouchers, activity: activity
+    });
+    toast("جارٍ تجهيز نسخة احتياطية من بيانات شركتك...", "info");
+    const run = (A.online && DATA && DATA.clientExport)
+      ? DATA.clientExport().then((pack) => pack || offlinePack())
+      : Promise.resolve(offlinePack());
+    run.then((pack) => {
+      const name = backupFileName(pack);
+      return saveJsonFileToChosenPlace(JSON.stringify(pack, null, 2), name).then((where) => {
+        try { addActivity("نسخ احتياطي", "تصدير نسخة احتياطية من بيانات مؤسستي"); } catch (e) { }
+        try { stampBackupTaken(); } catch (e) { }
+        toast("تم حفظ النسخة الاحتياطية: " + name + (where === "chosen" ? "" : " (في مجلد التنزيلات)"), "success");
+      });
+    }).catch((e) => {
+      if (e && e.cancelled) { toast("تم إلغاء حفظ النسخة.", "info"); return; }
+      toast("ما كانش ممكن النسخ الاحتياطي: " + String((e && e.message) || e).slice(0, 140), "error");
+    });
   }
 
-  // استعادة العميل: تحذير شديد + طلب كلمة مرور الدخول (والقاعدة تتحقق منها)
+  // جدول السجلات اللي بتتحسب في شاشة التأكيد
+  var RESTORE_COUNT_TABLES = ["customers", "suppliers", "products", "sales", "sale_items",
+    "purchases", "purchase_items", "supplier_txs", "customer_txs", "vouchers",
+    "journal_entries", "journal_lines", "sale_returns", "sale_return_items",
+    "purchase_returns", "purchase_return_items", "treasury", "accounts"];
+  function restoreTableCount(pack, t) {
+    const v = pack && pack[t];
+    return Array.isArray(v) ? v.length : 0;
+  }
+  function restoreCounts(backup, live) {
+    let inBackup = 0, inLive = 0, removed = 0;
+    RESTORE_COUNT_TABLES.forEach((t) => {
+      const b = restoreTableCount(backup, t), l = restoreTableCount(live, t);
+      inBackup += b; inLive += l;
+      if (l > b) removed += (l - b);
+    });
+    return { inBackup: inBackup, inLive: inLive, removed: removed };
+  }
+  function restoreDateLabel(payload) {
+    const raw = payload && (payload.exported_at || payload.exportedAt);
+    if (!raw) return "—";
+    const d = new Date(raw);
+    if (isNaN(d.getTime())) return String(raw);
+    const p = (x) => String(x).padStart(2, "0");
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
+      " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+
+  // استعادة العميل من ملف: فحص الشركة ⇒ شاشة تأكيد ⇒ كلمة المرور ⇒ نسخة أمان ⇒ الاستعادة
   function clientRestoreFile(jsonStr) {
     let payload;
     try { payload = JSON.parse(jsonStr); } catch (e) { toast("الملف غير صالح أو تالف.", "warning"); return; }
     if (!payload || typeof payload !== "object") { toast("ملف النسخة غير صحيح.", "warning"); return; }
-    const w = confirm("تحذير شديد ⚠️⚠️⚠️\n\nسيتم استبدال جميع بيانات شركتك الحالية ببيانات هذا الملف نهائيًا.\nلا يمكن التراجع عن هذه العملية.\n\nهل أنت متأكد تمامًا؟");
-    if (!w) { toast("تم إلغاء الاستعادة.", "info"); return; }
-    const pass = prompt("لتنفيذ الاستعادة: أدخل كلمة مرور الدخول إلى النظام:\n(بدونها لن تتم الاستعادة)");
-    if (!pass) { toast("أُلغيت الاستعادة — لم تُدخل كلمة المرور.", "warning"); return; }
-    if (!(A.online && DATA && DATA.clientRestore)) {
-      toast("الاستعادة السحابية غير متاحة حاليًا.", "error");
+    const orgNow = (DATA && DATA.org && DATA.org()) ? DATA.org().id : null;
+    const fileOrg = payload.org && (payload.org.id || payload.org.org_id);
+    if (!orgNow) { toast("مش قادر أتحقق من شركتك — حدّث الصفحة وجرّب تاني.", "error"); return; }
+    if (!fileOrg) { toast("الملف ده مش نسخة ميزان صحيحة — الاستعادة اتلغت.", "error"); return; }
+    if (String(fileOrg) !== String(orgNow)) {
+      toast("الملف ده بتاع شركة تانية — الاستعادة اتلغت.", "error");
       return;
     }
-    toast("جارٍ استعادة بيانات شركتك...", "info");
-    DATA.clientRestore(pass, payload).then(() => {
-      toast("تمت استعادة بيانات شركتك بنجاح.", "success");
-      addActivity("استعادة", "استعادة نسخة احتياطية لبيانات مؤسستي");
-      setTimeout(() => window.location.reload(), 1600);
-    }).catch((e) => {
-      const msg = e && e.message ? e.message : String(e);
-      if (msg.indexOf("كلمة المرور") !== -1) toast("كلمة المرور غير صحيحة — لم تتم الاستعادة.", "error");
-      else toast("خطأ في الاستعادة: " + (msg.length > 120 ? msg.slice(0, 120) : msg), "error");
-    });
+    toast("جارٍ مقارنة الملف ببيانات شركتك الحالية...", "info");
+    const live = (A.online && DATA && DATA.clientExport) ? DATA.clientExport() : Promise.resolve(null);
+    live.then((livePack) => openClientRestoreDialog(payload, livePack))
+      .catch((e) => toast("ما قدرناش نقرأ بيانات شركتك الحالية: " + String((e && e.message) || e).slice(0, 120), "error"));
+  }
+
+  function openClientRestoreDialog(payload, livePack) {
+    const c = restoreCounts(payload, livePack || {});
+    const dlg = document.createElement("div");
+    dlg.className = "modal-overlay";
+    dlg.id = "mClientRestore";
+    dlg.innerHTML = '<div class="modal-box"><div class="panel-title">📥 استعادة نسخة احتياطية لشركتك</div>' +
+      '<div class="login-sub" style="margin:6px 0 10px">تاريخ النسخة: <b>' + esc(restoreDateLabel(payload)) + '</b></div>' +
+      '<div class="login-sub" style="margin:0 0 10px">سجلات في الملف: <b>' + c.inBackup + '</b> · سجلات عندك دلوقتي: <b>' + c.inLive + '</b>' +
+      (c.removed > 0 ? ' · هتتشال <b>' + c.removed + '</b> سجل مش موجود في النسخة' : '') + '</div>' +
+      '<div class="login-sub" style="margin:0 0 10px">⚠️ بيانات شركتك الحالية هتتبدّل ببيانات الملف. قبل الاستعادة هنسجّل نسخة أمان من بياناتك الحالية كملف تحتفظ بيه.</div>' +
+      '<label class="feat-line" style="margin:6px 0">كلمة مرور الدخول بتاعتك ' +
+      '<input id="crPass" class="inp" type="password" autocomplete="current-password" placeholder="كلمة المرور" style="flex:1" /></label>' +
+      '<div class="feat-btns">' +
+      '<button class="btn orange" type="button" id="crOk">📥 استعادة الآن</button>' +
+      '<button class="btn gray" type="button" id="crCancel">إلغاء</button></div></div>';
+    document.body.appendChild(dlg);
+    const close = () => { try { dlg.remove(); } catch (e) { } };
+    dlg.querySelector("#crCancel").onclick = () => { close(); toast("تم إلغاء الاستعادة.", "info"); };
+    const btn = dlg.querySelector("#crOk");
+    dlg.querySelector("#crOk").onclick = () => {
+      const pass = String(dlg.querySelector("#crPass").value || "");
+      if (!pass) { toast("اكتب كلمة المرور — بدونها مش هتتم الاستعادة.", "warning"); return; }
+      if (!(A.online && DATA && DATA.clientRestore)) { toast("الاستعادة السحابية غير متاحة حاليًا.", "error"); return; }
+      btn.disabled = true;
+      const recheck = (DATA.verifyPassword ? DATA.verifyPassword(pass) : Promise.resolve({ ok: true }))
+        .then((v) => {
+          if (!v || !v.ok) {
+            if (v && v.offline) throw new Error("مش قادر أتحقق من كلمة المرور — اتأكد من الإنترنت.");
+            throw new Error("كلمة المرور غير صحيحة — لم تتم الاستعادة.");
+          }
+          // نسخة الأمان الأول — لو ما اتحفظتش، الاستعادة ما تكملش
+          const snapName = backupFileName(livePack, " - قبل الاستعادة");
+          return saveJsonFileToChosenPlace(JSON.stringify(livePack || {}, null, 2), snapName)
+            .catch((e) => { throw new Error(e && e.cancelled ? "لازم تحفظ نسخة الأمان الأول (اتلغت)." : "ما قدرناش نحفظ نسخة الأمان — الاستعادة اتلغت."); })
+            .then((where) => { toast("اتحفظت نسخة أمان من بياناتك الحالية" + (where === "chosen" ? "." : " في مجلد التنزيلات."), "success"); });
+        })
+        .then(() => { toast("جارٍ استعادة بيانات شركتك...", "info"); return DATA.clientRestore(pass, payload); })
+        .then(() => {
+          try { addActivity("استعادة", "استعادة نسخة احتياطية لبيانات مؤسستي"); } catch (e) { }
+          close();
+          toast("تمت استعادة بيانات شركتك بنجاح ✅", "success");
+          setTimeout(() => window.location.reload(), 1600);
+        })
+        .catch((e) => {
+          btn.disabled = false;
+          const msg = String((e && e.message) || e);
+          toast(msg.indexOf("كلمة المرور") !== -1 ? "كلمة المرور غير صحيحة — لم تتم الاستعادة." : ("الاستعادة اتلغت: " + msg.slice(0, 140)), "error");
+        });
+      return recheck;
+    };
+    try { dlg.querySelector("#crPass").focus(); } catch (e) { }
   }
 
   // النسخة الاحتياطية الشاملة للمالك (كل العملاء) أو لشركة محددة — حسب اختياره في القائمة
