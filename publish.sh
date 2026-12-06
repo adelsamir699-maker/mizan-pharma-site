@@ -27,4 +27,7 @@ STAMPS=$(grep -oE "\?v=$N" index.html | wc -l)
 
 echo "checks passed: app.js $APP_SIZE bytes, build $N, SW_VERSION $SW, $STAMPS cache stamps"
 if [ "${DRY:-0}" = "1" ]; then echo "dry run: nothing pushed"; exit 0; fi
-git push origin main
+SLUG=$(git config --get remote.origin.url | sed -E 's#^https://github.com/##; s#\.git$##')
+KEY="${MIZAN_SSH_KEY:-$HOME/.ssh/mizan_web}"
+[ -f "$KEY" ] || { echo "REFUSED: no deploy key at $KEY" >&2; exit 1; }
+GIT_SSH_COMMAND="ssh -i $KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" git push "git@github.com:$SLUG.git" main
