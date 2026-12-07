@@ -13189,7 +13189,8 @@ function saveSettings() {
     });
   }
 
-  function savePosInvoice() {
+  async function savePosInvoice() {
+    if (_posSaveBusy450) return;
     /* 🚚 بناء 274 (طلب المالك: «شاشة مندوب المبيعات عايزها تكون هي شاشة بيع الموبايل
        العادية بتاعة البرنامج»): نفس الشاشة ونفس طرق السداد المتعددة — بس الحفظ بيتحوّل
        لفاتورة سيارة (عهدة/حمولة/نقدية) على رحلة المندوب المفتوحة، والمخزون بيتخصم من
@@ -13277,12 +13278,31 @@ function saveSettings() {
        وعلى تاريخ الفاتورة نفسها — أقرب رقم فاضي فعلاً، وبيتكتب في الخانة. (كان بيقرأ
        `$("#txtInvoiceNo").value` أولًا، والخانة بتتعبّى مرة واحدة أول ما الشاشة تتفتح ⇒
        على الموبايل رقم قديم يتكرر والرفض يعيد نفسه كل ضغطة.) */
-    const _no294 = invNextFreeNumber("sale", todayISO(), "txtInvoiceNo");
+    /* 🧱 بناء 125: الرقم من السحابة وقت الحفظ، بعد كل الحُرّاس. لو السيرفر مش متاح،
+       البيع الأوفلاين مسموح بس للجهاز اللي شايل نطاق أرقام محجوز له على السيرفر. */
+    let _no294 = invNextFreeNumber("sale", todayISO(), "txtInvoiceNo");
+    let _srv450 = null;
+    _posSaveBusy450 = true;
+    try { _srv450 = await posServerInvoiceNo(); } catch (e) { _srv450 = null; }
+    finally { _posSaveBusy450 = false; }
+    if (_srv450) {
+      const _fld450 = document.getElementById("txtInvoiceNo");
+      if (_fld450) _fld450.value = _srv450;
+      const _old450 = invoiceNoTaken("sale", _srv450, 0);
+      if (_old450) posNumberConflictReport(_srv450, _old450);
+      try { nbClaimNow(false); } catch (e) { }
+      _no294 = { no: _srv450, seq: 0, takenBefore: 0 };
+    } else {
+      if (!nbOfflineSaleOk453()) {
+        try {
+          toast("⚠️ مش قادرين نجيب رقم الفاتورة من السحابة دلوقتي، والجهاز ده مالوش نطاق أرقام — الحفظ مقفول عشان الأرقام ما تتصادمش.\nاتصل بالنت وسجّل الفاتورة، أو اطلب من صاحب الشركة يحدد للجهاز نطاق أرقام من «إعدادات مؤسستك ← نطاق أرقام الأجهزة».", "error");
+        } catch (e) { }
+        return;
+      }
+      if (_no294.takenBefore > 0) posNoAutoFixedMsg(_no294.no);
+    }
     const invNo = _no294.no;
-    if (_no294.takenBefore > 0) posNoAutoFixedMsg(invNo);
-    // 🧱 بناء 257 (بند #9): الفحص **قبل أي أثر** (مخزون/خزينة/قيد) — رقم مستخدم = رفض برسالة
-    // 🧾 بناء 293: الرفض يُصلح الخانة تلقائيًا بالرقم المقترح
-    if (!invoiceNoGuard("sale", invNo, 0, "txtInvoiceNo")) return;
+    if (!_srv450 && !invoiceNoGuard("sale", invNo, 0, "txtInvoiceNo")) return;
     const invoice = {
       // 🟥 بناء 240 (F2): رقم الفاتورة من الأرضية الدائمة `idFloorTake` — ممنوع
       // «أكبر id + 1» لأنه بعد مسح الحالة كان يعيد رقمًا الـuuid بتاعه على السحابة.
@@ -13436,8 +13456,9 @@ function saveSettings() {
     addActivity("فاتورة مبيعات", "فاتورة " + invoice.invoiceNumber + " - " + cust.nameAr + " - " + fmt(t.grand) + " ج.م (" + payment + ")" +
       (postedJ && postedJ.j ? " - قيد " + postedJ.j.number : ""));
 
-    toast("تم حفظ وتأكيد فاتورة المبيعات بنجاح برقم (" + invoice.invoiceNumber + ")" +
-      (postedJ && postedJ.j ? " وترحيلها للقيود (" + postedJ.j.number + ")" : "") + ".", "success");
+    toast("🧾 الفاتورة " + invoice.invoiceNumber + " اتحفظت على الجهاز" +
+      (postedJ && postedJ.j ? " واترحّلت للقيود (" + postedJ.j.number + ")" : "") + " — بنرفعها للسحابة الآن.", "info");
+    try { posCloudConfirm451(invoice.id, invoice.invoiceNumber); } catch (e) { }
     /* 🆕 T3: صاحب الشركة يختار — «نعم» نفتح نافذة الطباعة زي الأول، «لا» رسالة وسط الشاشة بس. */
     /* 🧱 بناء 257 (بند #9): فشل الطباعة كان بيوقف `posNewInvoice()` ⇒ النموذج يفضل بنفس الرقم
        المحفوظ وضغطة تانية تحفظ نسخة تانية. الطباعة آخر خطوة وما ينفعش تمنع التصفير. */
@@ -21064,7 +21085,8 @@ id: nextVoucherId(),
     } catch (e) { }
   }
   /* حفظ فاتورة البيع من شاشة المندوب = **فاتورة سيارة** (نفس محاسبة بيع السيارة بالحرف). */
-  function savePosInvoiceAsVan() {
+  async function savePosInvoiceAsVan() {
+    if (_posSaveBusy450) return;
     if (!posItems.length) { toast("يرجى إضافة أصناف إلى الفاتورة أولاً.", "warning"); return; }
     /* 🧾 بناء 294: الرحلة = رحلة المندوب المفتوحة (274) أو الرحلة اللي المالك دوس
        «بيع» عليها من جدول الرحلات (`vanSellTripCtx`) — الاتنين بينزلوا نفس فاتورة السيارة. */
@@ -21126,10 +21148,26 @@ id: nextVoucherId(),
     if (payment === "آجل" && !ajalPaidGate("sale", t)) return;
     /* 🧾 بناء 294: نفس قرار شاشة البيع بالحرف — الرقم **الفاضي** يتحسب وقت الحفظ
        (مسار المندوب على الموبايل كان بيقرا الخانة القديمة نفسها). */
-    const _no294v = invNextFreeNumber("sale", todayISO(), "txtInvoiceNo");
+    let _no294v = invNextFreeNumber("sale", todayISO(), "txtInvoiceNo");
+    let _srv450v = null;
+    _posSaveBusy450 = true;
+    try { _srv450v = await posServerInvoiceNo(); } catch (e) { _srv450v = null; }
+    finally { _posSaveBusy450 = false; }
+    if (_srv450v) {
+      const _fld450v = document.getElementById("txtInvoiceNo");
+      if (_fld450v) _fld450v.value = _srv450v;
+      const _old450v = invoiceNoTaken("sale", _srv450v, 0);
+      if (_old450v) posNumberConflictReport(_srv450v, _old450v);
+      _no294v = { no: _srv450v, seq: 0, takenBefore: 0 };
+    } else {
+      if (!nbOfflineSaleOk453()) {
+        try { toast("⚠️ مش قادرين نجيب رقم الفاتورة من السحابة دلوقتي، والجهاز ده مالوش نطاق أرقام — الحفظ مقفول عشان الأرقام ما تتصادمش. اتصل بالنت، أو اطلب من صاحب الشركة يحدد نطاق أرقام للجهاز.", "error"); } catch (e) { }
+        return;
+      }
+      if (_no294v.takenBefore > 0) posNoAutoFixedMsg(_no294v.no);
+    }
     const invNo = _no294v.no;
-    if (_no294v.takenBefore > 0) posNoAutoFixedMsg(invNo);
-    if (!invoiceNoGuard("sale", invNo, 0, "txtInvoiceNo")) return;
+    if (!_srv450v && !invoiceNoGuard("sale", invNo, 0, "txtInvoiceNo")) return;
     const invDate = todayISO();
     ensureJrnStd();
     const repAcc = vanRepAcc(trip.repName);
@@ -24112,6 +24150,121 @@ id: nextVoucherId(),
     }
     return NB_CFG_MEM;
   }
+  /* ⬇️ بورت 451/453/454/455 من الويب (بناء 455) — التوست الصادق، حجز الكود، وقفل الأوفلاين بلا نطاق. */
+  let _posSaveBusy450 = false;
+
+  function nbInstallId() {
+    let v = "";
+    try { v = localStorage.getItem("mizan_install_v1") || ""; } catch (e) { }
+    if (!v) {
+      v = "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+      try { localStorage.setItem("mizan_install_v1", v); } catch (e) { }
+    }
+    return v;
+  }
+  function nbClaimKey() { return "mizan_nbclaim_v1:" + String(nbOrgId() || ""); }
+  function nbClaimCache() { try { return JSON.parse(localStorage.getItem(nbClaimKey()) || "null"); } catch (e) { return null; } }
+  function nbClaimOk() {
+    try {
+      const c = nbClaimCache();
+      const code = nbMyCode();
+      return !!(c && c.ok === true && code > 0 && Number(c.code) === Number(code));
+    } catch (e) { return false; }
+  }
+  function nbClaimNow(force) {
+    try {
+      if (!A.online || !window.DATA || !DATA.client) return Promise.resolve(false);
+      const code = nbMyCode();
+      if (!(code > 0)) return Promise.resolve(false);
+      const c = nbClaimCache();
+      const now = Date.now();
+      if (!force && c && Number(c.code) === code && c.ok === true && now - (Number(c.at) || 0) < 300000) return Promise.resolve(true);
+      return Promise.resolve(DATA.client().rpc("mizan_nb_claim", { p_code: code, p_install: nbInstallId(), p_stamp: invDevStamp() })).then(function (r) {
+        const d = (r && r.data) || null;
+        const ok = !!(d && d.ok === true);
+        const rec = { code: code, ok: ok, at: now, error: (d && d.error) || (r && r.error && r.error.message) || "" };
+        try { localStorage.setItem(nbClaimKey(), JSON.stringify(rec)); } catch (e) { }
+        if (!ok && rec.error === "held_by_other") {
+          try { toast("⚠️ نطاق الأرقام " + code + " شغّال على جهاز تاني دلوقتي — البيع أونلاين شغال عادي، لكن الأوفلاين مقفول على الجهاز ده. اقفل البرنامج على الجهاز التاني، أو اطلب من صاحب الشركة يحدد للجهاز نطاق تاني.", "warning"); } catch (e) { }
+        }
+        return ok;
+      }).catch(function () { return false; });
+    } catch (e) { return Promise.resolve(false); }
+  }
+  /* 🧱 بناء 453/454: هل الجهاز مسموح له يبيع أوفلاين؟ لازم نطاق أرقام من صاحب الشركة **و**
+     حجزه على السيرفر مرة (التثبيت ده هو اللي شايل الكود). */
+  function nbOfflineSaleOk453() {
+    try { return !!(nbActive() && nbMyCode() && nbClaimOk()); } catch (e) { return false; }
+  }
+
+  function posCloudConfirm451(invId, no) {
+    const id = Number(invId) || 0;
+    if (!(id > 0)) return;
+    const num = String(no || "");
+    let online = true;
+    try { online = !!A.online; } catch (e) { }
+    if (!online) {
+      try { toast("📴 الفاتورة " + num + " محفوظة على الجهاز — أوفلاين، وهتترفع للسحابة أول ما الشبكة ترجع.", "warning"); } catch (e) { }
+      return;
+    }
+    const settle = function (tries) {
+      let st = "wait";
+      try { if (typeof syncedHas === "function" && syncedHas("sales", id)) st = "ok"; } catch (e) { }
+      try { if (st !== "ok" && invQFailedArr("sales").indexOf(id) >= 0) st = "fail"; } catch (e) { }
+      if (st === "ok") { try { toast("✅ الفاتورة " + num + " محفوظة ومتأكدة على السحابة.", "success"); } catch (e) { } return; }
+      if (st === "fail") { try { toast("⚠️ الفاتورة " + num + " محفوظة على الجهاز بس — مرفوعتش للسحابة. شوف «📤 طابور الرفع».", "warning"); } catch (e) { } return; }
+      if (tries > 0) { setTimeout(function () { settle(tries - 1); }, 1500); return; }
+      try { toast("⚠️ الفاتورة " + num + " محفوظة على الجهاز، والرفع لسه ما خلصش — تابعها من «📤 طابور الرفع».", "warning"); } catch (e) { }
+    };
+    setTimeout(function () { settle(5); }, 1500);
+  }
+
+  function posServerInvoiceNo() {
+    try {
+      const C = window.CLOUD;
+      if (!A.online || !C || typeof C.nextInvoiceNo !== "function") return Promise.resolve(null);
+      return Promise.resolve(C.nextInvoiceNo("sale")).then(function (v) {
+        const n = Number(v) || 0;
+        if (!(n > 0)) return null;
+        let seq = n % 100000;
+        if (!(seq > 0)) return null;
+        /* 🧱 بناء 455 (07/12): عدّاد السيرفر لكل مؤسسة، والأوفلاين بيعدّ على الجهاز لوحده.
+           فجهاز باع أوفلاين النهارده ممكن ياخد من السيرفر رقم هو نفسه مستخدم على الجهاز —
+           وده اللي عمل K8010/K8013. الكود بقى محجوز للتثبيت ده لوحده (454)، فمفيش جهاز
+           تاني هيولّد نفس الرقم: بناخد رقم السيرفر، ولو مستخدم على الجهاز بنطلع لأقرب
+           رقم فاضي فوقه. البيع ما بيترفضش، والرقم اللي بيتطبع هو اللي بيتسجل. */
+        const no0 = invNumberFor("sale", seq, todayISO());
+        let no = no0;
+        let steps = 0;
+        while (invoiceNoTaken("sale", no, 0) && steps < 50) {
+          seq += 1;
+          steps += 1;
+          no = invNumberFor("sale", seq, todayISO());
+        }
+        if (steps > 0) {
+          try {
+            toast("ℹ️ رقم السيرفر (" + no0 + ") كان مستخدم على الجهاز — الفاتورة اتسجلت بـ " + no + " عشان الأرقام ما تتكررش.", "info");
+          } catch (e) { }
+        }
+        return no;
+      }).catch(function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
+  }
+  /* 🧱 بناء 450 (قرار المالك 07/12): رقم السيرفر بياخده على طول — حتى لو فاتورة قديمة على
+     الجهاز شايلاه. القديمة هي الشاذة: رقم عمره ما صدر من عدّاد السحابة (اتعمل أوفلاين أو
+     بالمسار القديم). بنسجّل التعارض عليها وبنكمّل البيع — رفض البيع بيعاقب الكاشير على
+     بيانات قديمة، وحرق رقم تاني بيخبّي الشذوذ بدل ما يبلّغ عنه. */
+  function posNumberConflictReport(no, oldRow) {
+    const id = oldRow && oldRow.id != null ? oldRow.id : "";
+    const dt = oldRow ? (oldRow.invoiceDate || oldRow.date || "") : "";
+    try {
+      toast("⚠️ الفاتورة اتسجلت برقم " + no + " من السيرفر.\nفاتورة أقدم على الجهاز (#" + id + (dt ? " — " + dt : "") + ") شايلة نفس الرقم — محتاجة مراجعة.", "warning");
+    } catch (e) { }
+    try {
+      addActivity("⚠️ رقم مكرر", "فاتورة " + no + " اتسجلت برقم السيرفر، وفاتورة أقدم #" + id + (dt ? " (" + dt + ")" : "") + " شايلة نفس الرقم — تحتاج مراجعة");
+    } catch (e) { }
+  }
+
   function nbApplyCfg(cfg, persist) {
     const org = nbOrgId();
     if (!org) return;
@@ -30770,6 +30923,7 @@ id: nextVoucherId(),
     $("#btnScZeroCancel").addEventListener("click", scZeroCancel);
     $("#btnScZeroApply").addEventListener("click", scZeroApply);
     $("#btnPosSave").addEventListener("click", uiClickOnce(savePosInvoice, 1200));
+    try { const _bq451 = $("#btnPosUpQueue"); if (_bq451) _bq451.addEventListener("click", function () { try { openInvQueue(); } catch (e) { } }); } catch (e) { }
     $("#txtPosDiscount").addEventListener("input", posRecalc);
     $("#cmbPosWarehouse").addEventListener("change", () => {
       try { cwOnChange(); } catch (e) { }
