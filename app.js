@@ -3108,6 +3108,12 @@
         return Promise.resolve(0);
       }
       if (!DATA.orgId || !DATA.orgId()) return Promise.resolve(0);
+      /* 🧱 بناء 465: مفيش صفوف محلية ولا شغل معلّق ⇒ مفيش حاجة نطابقها ⇒ بلاش نداء سحابة.
+         (المصالحة بتصلّح صفوفًا موجودة؛ لو مفيش صفوف ما فيهاش حاجة تتصلّح.) */
+      try {
+        const localNow = listFn() || [];
+        if (!localNow.length && !st.dirty.size && !st.removed.size) return Promise.resolve(0);
+      } catch (e) { }
       return Promise.resolve(window.CLOUD.listLocalIds(name)).then(function (have) {
         if (!have) return 0;                       // زعلة نت/صلاحية = مافيش لمس خالص
         const gen = st.gen;
@@ -3301,8 +3307,12 @@
      (١ب) نفس الأرضية للأصناف والحسابات
      (٢) مصالحة مع السحابة: أي صف محلي مش هناك يرجع مطلوب رفع
      بتتنادى: أول ما النت يرجع، وبعد كل دمج سحابي، وكل HEAL_MS في المراقب الدوري. */
-  const HEAL_MS = 30000;
-  const HEAL_IDLE_MS = 600000;      // 🛡 L2: سكون نظيف (بلا طابور وبلا تفاعل) ⇒ مصالحة كل ١٠ دقايق بدل ٣٠ ثانية
+  /* 🧱 بناء 465: الإيقاع القديم (٣٠ ثانية) كان بيعمل ~٢٠ قراءة local_id + preflight لكل جدول
+     كل نص دقيقة ⇒ ~٢٤٠٠ سطر لوج/ساعة من جهاز واحد (أول مصدر لاستهلاك الـlog ingestion).
+     المصالحة شبكة أمان للصفوف اللي «فاكرينها مرفوعة» ومش على السحابة — مش مسار الرفع نفسه
+     (الرفع بيحصل لحظة الحفظ). ٣ دقايق كفاية، والإيقاع البطيء للوقت الساكن ١٥ دقيقة. */
+  const HEAL_MS = 180000;
+  const HEAL_IDLE_MS = 900000;      // 🛡 L2: سكون نظيف (بلا طابور وبلا تفاعل) ⇒ مصالحة كل ١٥ دقيقة
   const USER_ACTIVE_MS = 120000;    // تفاعل خلال آخر دقيقتين = المستخدم شغال ⇒ إيقاع سريع
   let lastUserActivityAt = Date.now();
   let lastHealAt = 0;
