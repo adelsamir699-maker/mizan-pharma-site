@@ -21275,8 +21275,10 @@ id: nextVoucherId(),
       addActivity("بيع من سيارة", "سيارة " + car + " - " + cust.nameAr + " - " + fmt(t.grand) + " ج.م (" +
         payment + ")" + (postedJ && postedJ.j ? " - قيد " + postedJ.j.number : ""));
     } catch (e) { }
-    toast("تم حفظ البيع (" + invNo + ")" +
-      (postedJ && postedJ.j ? " وترحيله للقيود (" + postedJ.j.number + ")" : "") + ".", "success");
+    /* 🧱 بناء 457 (ويب) / 126 (فارما): بيع السيارة بقى بنفس توست البيع العادي الصادق (451) —
+       نفس الكلام ونفس الحالات: مؤكدة على السحابة / محفوظة على الجهاز وهترفع لما الشبكة ترجع /
+       مرفوعتش للسحابة / لسه بترفع. مكان واحد في كل تطبيق. */
+    try { posCloudConfirm451(invoice.id, invNo); } catch (e) { }
     try { if (autoPrintSaleInvoice()) printInvoice(invoice); } catch (e) { }
     /* 🧾 بناء 294: نافذة «PDF واتس» (286) كانت بتتنادى من شاشة بيع السيارة القديمة —
        المسار الجديد على شاشة البرنامج بندعوها بنفس المكان، وبنتغاضى عنها لو الطباعة
