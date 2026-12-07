@@ -15730,7 +15730,19 @@ function saveSettings() {
     const linkedChecks = checksOfInvoice(inv).filter((c) => isSales ? !checkIsOut(c) : checkIsOut(c));
     const num = String(inv.invoiceNumber || inv.invoiceNo || "-");
     const amt = Math.round((Number(inv.grandTotal) || 0) * 100) / 100;
-    if (!confirm("متأكد إنك عايز تحذف فاتورة الـ" + kind + " رقم (" + num + ") الخاصة بـ " + who + " بمبلغ " + fmt(amt) + " ج.م؟\n\nالحذف بيتراجع عن كل أثرها: الأصناف للمخزن، وأثر الدفع (الخزينة أو الرصيد وقيده). الخطوة دي ما ينفعش الرجوع عليها بعد التنفيذ.")
+    /* \U0001f9f1 \u0628\u0646\u0627\u0621 460 (\u0637\u0644\u0628 \u0627\u0644\u0645\u0627\u0644\u0643 07/12): \u0631\u0642\u0645 \u0627\u0644\u0641\u0627\u062a\u0648\u0631\u0629 \u0628\u064a\u062a\u062d\u062c\u0632 \u0645\u0646 \u0639\u062f\u0651\u0627\u062f \u0627\u0644\u0634\u0631\u0643\u0629 \u0648\u0645\u0627 \u0628\u064a\u0631\u062c\u0639\u0634 \u0644\u0648\u0631\u0627.
+       \u0641\u0644\u0648 \u0627\u0644\u0641\u0627\u062a\u0648\u0631\u0629 \u0644\u0633\u0647 \u0645\u0627 \u0648\u0635\u0644\u062a\u0634 \u0627\u0644\u0633\u062d\u0627\u0628\u0629\u060c \u0627\u0644\u062d\u0630\u0641 \u0628\u064a\u0636\u064a\u0651\u0639 \u0627\u0644\u0631\u0642\u0645 \u0646\u0647\u0627\u0626\u064a \u2014 \u0644\u0627\u0632\u0645 \u062a\u062a\u0642\u0627\u0644 \u0635\u0631\u064a\u062d \u0642\u0628\u0644 \u0627\u0644\u062a\u0623\u0643\u064a\u062f. */
+    let upWarn460 = "";
+    try {
+      const tname460 = isSales ? "sales" : "purchases";
+      const synced460 = (typeof syncedHas === "function") && syncedHas(tname460, inv.id);
+      const failed460 = (typeof invQFailedArr === "function") && invQFailedArr(tname460).indexOf(Number(inv.id)) >= 0;
+      if (!synced460) {
+        upWarn460 = "\n\n⚠️ الفاتورة دي لسه ما وصلتش السحابة" + (failed460 ? " (الرفع فشل)" : " (في طابور الرفع)") +
+          ". رقم " + num + " اتحجز من عدّاد الشركة وما بيرجعش لورا — لو حذفتها قبل ما تترفع، الرقم يضيع نهائي وتفضل فجوة في الترقيم.";
+      }
+    } catch (e) { }
+    if (!confirm("متأكد إنك عايز تحذف فاتورة الـ" + kind + " رقم (" + num + ") الخاصة بـ " + who + " بمبلغ " + fmt(amt) + " ج.م؟\n\nالحذف بيتراجع عن كل أثرها: الأصناف للمخزن، وأثر الدفع (الخزينة أو الرصيد وقيده). الخطوة دي ما ينفعش الرجوع عليها بعد التنفيذ." + upWarn460)
     ) {
       toast("تم الإلغاء — الفاتورة كما هي.", "warning");
       return;
