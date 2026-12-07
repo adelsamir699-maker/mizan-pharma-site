@@ -1546,7 +1546,14 @@
        true بس لما يكون مفيش أي رقم مطلوب أصلًا (مافيش شغل). */
     if (!rows.length && !rem.length) return Promise.resolve(Object.keys(want).length === 0);
     // حذف جماعي غير طبيعي ⇒ نرجع للمزامنة الكاملة (بحماياتها) بدل حذف واسع.
-    if (rem.length > Math.max(5, Math.floor(local.length * 0.25))) return syncOne(name);
+    /* 🧱 بناء 422/109: الحذف الكبير اللي المستخدم عمله بنفسه كان بيتبعت للمزامنة الكاملة،
+       وهناك capDeletes/wipeGuard بيرموا قائمة الحذف ويرجّعوا «نجاح» من غير مسح ⇒ الصفوف ترجع
+       مع أول سحب (بلاغ: احذف فاتورة، اعمل تحديث، ترجع). الحماية اللي لازم تفضل هي «الجهاز فاضي
+       والسحابة مليانة» بس. غير كده بنمسح على دفعات في حدود الحد الآمن. */
+    if (rem.length && !local.length) {
+      syncFailed(name, new Error("deletes_blocked_local_empty"));
+      return Promise.resolve(false);
+    }
     var client = DATA.client();
     W.idMap = W.idMap || {};
     var idMap = W.idMap[name] || (W.idMap[name] = {});
@@ -1579,9 +1586,18 @@
       });
       var chain = Promise.resolve();
       if (rem.length) {
-        chain = orgScoped(client.from(name).delete()).in("local_id", rem).then(function (d) {
-          if (d && d.error) throw d.error;
-          rem.forEach(function (id) { delete idMap[Number(id)]; });
+        /* 🧱 بناء 422/109: الحذف على دفعات في حدود الحد الآمن — بدل ما يترمي بالكامل. */
+        var dcap = Math.max(5, Math.floor(local.length * 0.25));
+        var dparts = [];
+        if (rem.length <= dcap) dparts.push(rem);
+        else for (var di = 0; di < rem.length; di += dcap) dparts.push(rem.slice(di, di + dcap));
+        dparts.forEach(function (part) {
+          chain = chain.then(function () {
+            return orgScoped(client.from(name).delete()).in("local_id", part).then(function (d) {
+              if (d && d.error) throw d.error;
+              part.forEach(function (id) { delete idMap[Number(id)]; });
+            });
+          });
         });
       }
       if (rows.length) {
@@ -1973,7 +1989,14 @@
     if (W.batchRows && batchSupported(name) && DATA.isOnline() && DATA.client()) {
       var local = rowsOverride || (META[name] && META[name].local && META[name].local()) || [];
       var rem = (removed || []).map(Number).filter(function (n) { return n > 0; });
-      if (rem.length > Math.max(5, Math.floor(local.length * 0.25))) return syncOne(name);
+      /* 🧱 بناء 422/109: الحذف الكبير اللي المستخدم عمله بنفسه كان بيتبعت للمزامنة الكاملة،
+       وهناك capDeletes/wipeGuard بيرموا قائمة الحذف ويرجّعوا «نجاح» من غير مسح ⇒ الصفوف ترجع
+       مع أول سحب (بلاغ: احذف فاتورة، اعمل تحديث، ترجع). الحماية اللي لازم تفضل هي «الجهاز فاضي
+       والسحابة مليانة» بس. غير كده بنمسح على دفعات في حدود الحد الآمن. */
+    if (rem.length && !local.length) {
+      syncFailed(name, new Error("deletes_blocked_local_empty"));
+      return Promise.resolve(false);
+    }
       return queueRowBatch(name, ids, removed, rowsOverride);
     }
     if (name === "products") return pushProductRows(ids, removed, rowsOverride);
@@ -2028,8 +2051,11 @@
         return row;
       });
       // حماية إضافية: المحذوف ما يزيدش عن ربع الجدول، والممسوحش لما الجهاز حاله فاضي
+      var hadDrop = drop.length;
       if (drop.length && !wipeGuard(name, local.length, have.length)) drop = [];
       if (drop.length && !capDeletes(name, drop.length, have.length)) drop = [];
+      /* 🧱 بناء 422/109: الحارس اللي بيمنع الحذف لازم يبان — مش «نجاح» صامت. */
+      if (hadDrop && !drop.length) fail(name, new Error("deletes_blocked_by_guard"));
       var chain = Promise.resolve();
       if (drop.length) {
         chain = client.from(name).delete().in("local_id", drop).then(function (d) {
