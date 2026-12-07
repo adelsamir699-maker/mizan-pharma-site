@@ -13282,6 +13282,9 @@ function saveSettings() {
        البيع الأوفلاين مسموح بس للجهاز اللي شايل نطاق أرقام محجوز له على السيرفر. */
     let _no294 = invNextFreeNumber("sale", todayISO(), "txtInvoiceNo");
     let _srv450 = null;
+    /* 🧱 بناء 459 (طلب المالك 07/12): فحص نطاق الجهاز **قبل** حجز رقم السيرفر.
+       محاولة بيع مرفوضة كانت بتحرق رقم من عدّاد السحابة (8004 و 8006 في lictest2). */
+    if (nbBlocked()) { try { nbBlockedDialog(); } catch (e) { } return; }
     _posSaveBusy450 = true;
     try { _srv450 = await posServerInvoiceNo(); } catch (e) { _srv450 = null; }
     finally { _posSaveBusy450 = false; }
@@ -21150,6 +21153,9 @@ id: nextVoucherId(),
        (مسار المندوب على الموبايل كان بيقرا الخانة القديمة نفسها). */
     let _no294v = invNextFreeNumber("sale", todayISO(), "txtInvoiceNo");
     let _srv450v = null;
+    /* 🧱 بناء 459 (طلب المالك 07/12): فحص نطاق الجهاز **قبل** حجز رقم السيرفر.
+       محاولة بيع مرفوضة كانت بتحرق رقم من عدّاد السحابة (8004 و 8006 في lictest2). */
+    if (nbBlocked()) { try { nbBlockedDialog(); } catch (e) { } return; }
     _posSaveBusy450 = true;
     try { _srv450v = await posServerInvoiceNo(); } catch (e) { _srv450v = null; }
     finally { _posSaveBusy450 = false; }
