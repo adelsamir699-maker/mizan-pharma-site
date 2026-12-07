@@ -620,10 +620,16 @@
         // ماسك قيمة قديم كان بيرجع يكتبها فوق تعديل المستخدم (شكوى المالك:
         // يخلي البنك صفر → «تم الحفظ» → يرجع 50,000). الرصيد الافتتاحي بيتكتب
         // دلوقتي بأمر مباشر لسطره هو فقط في setTreasuryOpening.
-        return { id: detUuid("treasury", r.id), org_id: DATA.orgId(), local_id: r.id,
+        var out = { id: detUuid("treasury", r.id), org_id: DATA.orgId(), local_id: r.id,
           name: r.name, type: r.type || "cash", account_no: r.accountNo || "",
           balance: r.balance || 0,
           is_active: r.isActive !== false };
+        /* 🧱 بناء 432: الرصيد الافتتاحي بيمشي مع المزامنة **بس** لما يكون الطلب طلب تعديل
+           رصيد افتتاحي صريح (setTreasuryOpening). الرفع الجماعي العادي ما بيبعتش العمود
+           خالص، والسيرفر بيسيبه زي ما هو (case-when في mizan_sync_batch) — فمافيش جهاز
+           قديم يقدر يكتب فوق رصيد افتتاحي متسجّل. */
+        if (r && r.__openingSync) out.opening_balance = Math.round((Number(r.openingBalance) || 0) * 100) / 100;
+        return out;
       },
       fromCloud: function (r) {
         // ترحيل ٣٤: السطر اللي فقد local_id على السحابة يسترجعه من الـ uuid بدل ما يتشال
@@ -2642,11 +2648,19 @@
     if (!_online()) return Promise.resolve({ ok: true, skipped: true });
     if (!row || !DATA.orgId()) return Promise.resolve({ ok: false, error: "لا يوجد حساب متصل بالسحابة" });
     var amt = Math.round((Number(value) || 0) * 100) / 100;
-    var payload = META.treasury.toCloud(row);
-    payload.opening_balance = amt;
-    return Promise.resolve(_sb().from("treasury").upsert([payload], { onConflict: "id" }))
-      .then(function (u) {
-        if (u && u.error) return { ok: false, error: (u.error.message || String(u.error)) };
+    /* 🧱 بناء 432: الكتابة بقت من نفس مسار المزامنة اللي كل تعديلات الخزينة بتمشي عليه
+       (mizan_sync_batch) بدل upsert مباشر على REST كان بيرجع صفر سطور بدون أي خطأ —
+       يعني الرصيد الافتتاحي كان بيتقال «اتحفظ» ومايتحفظش. البصمة __openingSync هي اللي
+       بتخلي العمود يتبعت، والسيرفر بيحدّثه هو بس. */
+    var prevOpening = Number(row.openingBalance) || 0;
+    row.openingBalance = amt;
+    var flagged = Object.assign({}, row, { __openingSync: true });
+    return Promise.resolve(pushRows("treasury", [row.id], [], [flagged]))
+      .then(function (ok) {
+        if (ok === false) {
+          row.openingBalance = prevOpening;
+          return { ok: false, error: "السحابة ما استقبلتش الرصيد الافتتاحي — جرّب تاني" };
+        }
         return Promise.resolve(_sb().from("treasury")
           .select("local_id, opening_balance")
           .eq("org_id", DATA.orgId()).eq("local_id", Number(row.id)))
