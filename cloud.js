@@ -2647,6 +2647,7 @@
   function setTreasuryOpening(row, value) {
     if (!_online()) return Promise.resolve({ ok: true, skipped: true });
     if (!row || !DATA.orgId()) return Promise.resolve({ ok: false, error: "لا يوجد حساب متصل بالسحابة" });
+    var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     var amt = Math.round((Number(value) || 0) * 100) / 100;
     /* 🧱 بناء 432: الكتابة بقت من نفس مسار المزامنة اللي كل تعديلات الخزينة بتمشي عليه
        (mizan_sync_batch) بدل upsert مباشر على REST كان بيرجع صفر سطور بدون أي خطأ —
@@ -2661,20 +2662,30 @@
           row.openingBalance = prevOpening;
           return { ok: false, error: "السحابة ما استقبلتش الرصيد الافتتاحي — جرّب تاني" };
         }
-        return Promise.resolve(_sb().from("treasury")
-          .select("local_id, opening_balance")
-          .eq("org_id", DATA.orgId()).eq("local_id", Number(row.id)))
-          .then(function (s) {
-            if (s && s.error) return { ok: false, error: (s.error.message || String(s.error)) };
-            var rows = (s && s.data) || [];
-            if (!rows.length) return { ok: false, error: "السحابة ما رجّعتش السطر" };
-            for (var i = 0; i < rows.length; i++) {
-              if (Math.abs(Number(rows[i].opening_balance) - amt) > 0.001) {
-                return { ok: false, error: "السحابة رجّعت " + Number(rows[i].opening_balance) + " بدل " + amt };
+        /* 🧱 بناء 433: التحقق من القراءة كان بيسأل السحابة قبل ما الدفعة تتحرك فعلًا،
+           فيطلع «السحابة رجّعت كذا بدل كذا» على كتابة ناجحة — إنذار كاذب أسوأ من مفيش فحص.
+           بنستنى الدفعة تستقر: نعيد القراءة كام مرة بفاصل قصير، والنتيجة الأخيرة هي الحكم. */
+        var readBack = function (tries) {
+          return Promise.resolve(_sb().from("treasury")
+            .select("local_id, opening_balance")
+            .eq("org_id", DATA.orgId()).eq("local_id", Number(row.id)))
+            .then(function (s) {
+              if (s && s.error) return { ok: false, error: (s.error.message || String(s.error)) };
+              var rows = (s && s.data) || [];
+              if (!rows.length) {
+                if (tries > 0) return wait(400).then(function () { return readBack(tries - 1); });
+                return { ok: false, error: "السحابة ما رجّعتش السطر" };
               }
-            }
-            return { ok: true, value: amt };
-          });
+              var got = Number(rows[0].opening_balance);
+              if (Math.abs(got - amt) > 0.001) {
+                if (tries > 0) return wait(400).then(function () { return readBack(tries - 1); });
+                row.openingBalance = got;
+                return { ok: false, error: "السحابة رجّعت " + got + " بدل " + amt };
+              }
+              return { ok: true, value: amt };
+            });
+        };
+        return readBack(5);
       })
       .catch(function (e) { return { ok: false, error: (e && e.message) || String(e) }; });
   }
