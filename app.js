@@ -24220,7 +24220,11 @@ id: nextVoucherId(),
   /* 🧱 بناء 462 (طلب المالك 08/12): تأكيد الحفظ يظهر فورًا — «تم الحفظ — جارٍ الرفع» — والموجة
      تكمل في الخلفية. الحالة النهائية دايمًا واضحة: ✅ متأكدة / ❌ مرفوعتش مع زرار إعادة محاولة /
      📥 محفوظة على الجهاز والرفع في الخلفية. ممنوع الشاشة تفضل «جارٍ الرفع» للأبد. */
-  function posCloudChip(text, kind, withRetry) {
+  /* 🧱 بناء 132: الشريط بيتحدّث من الفاتورة الأحدث بس — أي poller لفاتورة أقدم ما بيمسحش شريط فاتورة أحدث. */
+  let posCloudChipSeq = 0;
+  function posCloudChip(text, kind, withRetry, seq) {
+    if (seq != null && Number(seq) > 0 && Number(seq) < posCloudChipSeq) return;
+    if (seq != null && Number(seq) > 0) posCloudChipSeq = Number(seq);
     let el = document.getElementById("posCloudChip");
     if (!el) {
       el = document.createElement("div");
@@ -24257,17 +24261,25 @@ id: nextVoucherId(),
   function posCloudConfirm451(invId, no) {
     const id = Number(invId) || 0;
     if (!(id > 0)) return;
-    const num = String(no || "");
+    let num = String(no || "");
+    const numNow = function () {
+      try {
+        const r = (sales || []).find(function (x) { return Number(x.id) === id; });
+        const v = r && (r.invoiceNo || r.invoiceNumber);
+        if (v) num = String(v);
+      } catch (e) { }
+      return num;
+    };
     let online = true;
     try { online = !!A.online; } catch (e) { }
     if (!online) {
       try { toast("📴 الفاتورة " + num + " محفوظة على الجهاز — أوفلاين، وهتترفع للسحابة أول ما الشبكة ترجع.", "warning"); } catch (e) { }
-      try { posCloudChip("📴 " + num + " محفوظة على الجهاز (أوفلاين)", "warn", false); } catch (e) { }
+      try { posCloudChip("📴 " + numNow() + " محفوظة على الجهاز (أوفلاين)", "warn", false, id); } catch (e) { }
       return;
     }
     /* ١) تأكيد فوري: الحفظ خلص على الجهاز، والرفع شغال في الخلفية */
     try { toast("💾 تم الحفظ — فاتورة " + num + " — جارٍ الرفع للسحابة…", "info"); } catch (e) { }
-    try { posCloudChip("⏳ " + num + " — جارٍ الرفع…", "wait", false); } catch (e) { }
+    try { posCloudChip("⏳ " + numNow() + " — جارٍ الرفع…", "wait", false, id); } catch (e) { }
     let tries = 0;
     const settle = function () {
       let st = "wait";
@@ -24275,21 +24287,21 @@ id: nextVoucherId(),
       try { if (st !== "ok" && invQFailedArr("sales").indexOf(id) >= 0) st = "fail"; } catch (e) { }
       if (st === "ok") {
         /* ٢) تأكيد نهائي */
-        try { toast("✅ الفاتورة " + num + " محفوظة ومتأكدة على السحابة.", "success"); } catch (e) { }
-        try { posCloudChip("✅ " + num + " — متأكدة على السحابة", "ok", false); } catch (e) { }
+        try { toast("✅ الفاتورة " + numNow() + " محفوظة ومتأكدة على السحابة.", "success"); } catch (e) { }
+        try { posCloudChip("✅ " + numNow() + " — متأكدة على السحابة", "ok", false, id); } catch (e) { }
         return;
       }
       if (st === "fail") {
         /* ٣) فشل صريح + إعادة محاولة */
         try { toast("⚠️ الفاتورة " + num + " محفوظة على الجهاز بس — مرفوعتش للسحابة. دوس «إعادة المحاولة» في الشريط.", "warning"); } catch (e) { }
-        try { posCloudChip("❌ " + num + " — مرفوعتش للسحابة", "fail", true); } catch (e) { }
+        try { posCloudChip("❌ " + numNow() + " — مرفوعتش للسحابة", "fail", true, id); } catch (e) { }
         return;
       }
       tries += 1;
       if (tries <= 45) { setTimeout(settle, 2000); return; }
       /* مهلة نهائية (٩٠ ثانية): الحالة تبقى صادقة وثابتة، مش «جارٍ الرفع» للأبد */
       try { toast("📥 الفاتورة " + num + " محفوظة على الجهاز — الرفع لسه شغال في الخلفية. تقدر تكمّل شغل وتتابعها من «📤 حالة الرفع».", "warning"); } catch (e) { }
-      try { posCloudChip("📥 " + num + " — محفوظة، والرفع في الخلفية", "warn", true); } catch (e) { }
+      try { posCloudChip("📥 " + numNow() + " — محفوظة، والرفع في الخلفية", "warn", true, id); } catch (e) { }
     };
     setTimeout(settle, 1200);
   }
