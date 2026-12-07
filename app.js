@@ -31717,6 +31717,20 @@ const pwEye = document.getElementById("btnShowPass");
   // لو بصمة السحابة أكبر من بصمة الجهاز ⇒ الشركة اتفضّت من عند المالك ⇒ نمسح كاش
   // الجهاز (بلا أي رفع: wipeLocalTables بتطفّي pushTable) قبل adoptCloud، فالحالة
   // المحلية تبدأ فاضية والدمج يسحب النظيف بس — مفيش «إعادة رفع» للبيانات الممسوحة.
+  /* 🧱 بناء 428: معالج بصمة التفريغ القديمة (STALE_RESET_EPOCH) — cloud.js بينده عليه
+     لما السيرفر يرفض كتابة لأن الشركة اتفضّت من عند المالك والجهاز لسه على بصمة أقدم.
+     الرسالة بكلام واضح، وبعدها إعادة تحميل بتشغّل مسار الدخول اللي بيقارن البصمة
+     (applyResetEpoch) فيمسح كاش الجهاز ويسحب الحالة النظيفة — نفس المسار الموجود. */
+  window.__mzStaleEpochHandler = function (e) {
+    try {
+      toast("بيانات الشركة اتفضّت من عند المالك على السيرفر، والجهاز لسه على نسخة قديمة — مفيش حاجة من شغلك هتترفع فوق البيانات الممسوحة. هنحدّث الجهاز من السيرفر دلوقتي.", "warning");
+    } catch (x) { }
+    try { if (window.CLOUD && CLOUD.syncRejectMark) { /* لا شيء: منع أي لطخة «مرفوض» على السطور */ } } catch (x) { }
+    setTimeout(function () {
+      try { location.reload(); } catch (x) { }
+    }, 3500);
+  };
+
   function applyResetEpoch(acc) {
     const org = DATA && DATA.org && DATA.org() ? DATA.org().id : null;
     if (!org) return false;

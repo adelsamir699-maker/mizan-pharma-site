@@ -225,6 +225,26 @@
     return split(list, removed);
   }
 
+  /* 🧱 بناء 428: بصمة التفريغ القديمة مش عطل شبكة. السيرفر بيرفض الكتابة بكود
+     STALE_RESET_EPOCH لما الشركة تتفضّى من عند المالك والجهاز لسه على بصمة أقدم.
+     زمان الخطأ ده كان بيتعامل كمشكلة مؤقتة ⇒ إعادة محاولة لا نهائية بدون أي رسالة.
+     دلوقتي: بنوقف المحاولة، وبننده على معالج التطبيق اللي بيقول للمستخدم إن الشركة
+     اتفضّت وبيحدّث الحالة من السيرفر (نفس مسار applyResetEpoch). */
+  function isStaleEpochReject(e) {
+    if (!e) return false;
+    var code = String(e.code || "");
+    var msg = String(e.message || e.details || e.hint || "");
+    return code === "STALE_RESET_EPOCH" || /STALE_RESET_EPOCH/i.test(msg) || /stale reset epoch/i.test(code + " " + msg);
+  }
+
+  function handleStaleEpoch(e) {
+    if (W.staleEpochSeen) return;
+    try { W.staleEpochSeen = true; W.staleEpoch = { at: Date.now(), message: String((e && (e.message || e.details)) || "STALE_RESET_EPOCH") }; } catch (x) { }
+    try {
+      if (typeof window.__mzStaleEpochHandler === "function") window.__mzStaleEpochHandler(e);
+    } catch (x) { }
+  }
+
   function isPermanentReject(e) {
     if (!e) return false;
     var code = String(e.code || "");
@@ -1689,6 +1709,7 @@
         return true;
       });
     }).catch(function (e) {
+      if (isStaleEpochReject(e)) { handleStaleEpoch(e); return false; }
       try { W.lastPushErr = W.lastPushErr || {}; W.lastPushErr[name] = e; } catch (x) { }
       syncFailed(name, e);
       return false;
@@ -1859,6 +1880,7 @@
         perName[x.n] = x.ok;
         if (x.ok) return;
         var err = x.err || (W.lastPushErr && W.lastPushErr[x.n]) || rpcErr;
+        if (isStaleEpochReject(err)) { handleStaleEpoch(err); return; }
         /* 🧱 بناء 423: جدول اترفض رفض دائم ⇒ نسجّل سطوره «مرفوضة» وبنوقف إعادة المحاولة
            التلقائية، وبنسيب باقي الجداول ترفع عادي. */
         if (isPermanentReject(err)) {
