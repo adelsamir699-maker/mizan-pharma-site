@@ -31709,6 +31709,10 @@ id: nextVoucherId(),
     $("#memberScreen").hidden = true;
     // 🧱 بناء 247: بلا شركة = بلا زرارَي سحابة (النداء برّه الشركة = صفر كتابة وصفر طلب).
     try { refreshSyncButtons(); } catch (e) { }
+    /* 🧱 بناء 464 (طلب المالك 08/12): الخروج يمسح هوية الحساب من الشريط العلوي —
+       كان بيفضل مكتوب فيه اسم الشركة والصلاحية فوق شاشة الدخول على الأجهزة المشتركة. */
+    try { setUserInfo(""); } catch (e) { }
+    try { const sb = $("#subInfo"); if (sb) sb.hidden = true; } catch (e) { }
   }
   function showOrgScreen() {
     hideLoginExpiry();
