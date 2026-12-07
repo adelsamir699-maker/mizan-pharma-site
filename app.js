@@ -30427,7 +30427,7 @@ id: nextVoucherId(),
       const invCount = sales.filter((s) => String(s.customerName || "").trim() === String(cust.nameAr || "").trim()).length;
       const extra = (txCount || invCount)
         ? "\n\nحركاته: " + txCount + " حركة | فواتير باسمه: " + invCount +
-          "\nكلهم هيفضلوا محفوظات في السجلات وفي كشف الخزينة — اللي هيتم حذفه اسم العميل بس."
+          "\nالفواتير والحركات هتفضل محفوظة في السجلات وبتطبع زي ما هي — لكن كشف حساب العميل ده ورصيده وتاريخ حركاته ومرتجعاته مش هتبقى متاحة من السجل بعد الحذف."
         : "";
       if (confirm("هل تحذف العميل «" + cust.nameAr + "» (رصيد صفر)؟" + extra)) {
         customers = customers.filter((c) => c.id !== cust.id);
@@ -30883,7 +30883,7 @@ id: nextVoucherId(),
       const sPur = purchases.filter((p) => String(p.supplierName || "").trim() === String(s.nameAr || "").trim()).length;
       const sExtra = (sTx || sPur)
         ? "\n\nحركاته: " + sTx + " حركة | فواتير شراء باسمه: " + sPur +
-          "\nكلهم هيفضلوا محفوظات في السجلات وفي كشف الخزينة — اللي هيتم حذفه اسم المورد بس."
+          "\nفواتير الشراء والحركات هتفضل محفوظة في السجلات وبتطبع زي ما هي — لكن كشف حساب المورد ده ورصيده وتاريخ حركاته ومرتجعاته مش هتبقى متاحة من السجل بعد الحذف."
         : "";
       if (confirm("هل تحذف المورد «" + s.nameAr + "» (رصيد صفر)؟" + sExtra)) {
         suppliers = suppliers.filter((x) => x.id !== s.id);
