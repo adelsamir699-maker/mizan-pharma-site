@@ -24217,6 +24217,43 @@ id: nextVoucherId(),
     try { return !!(nbActive() && nbMyCode() && nbClaimOk()); } catch (e) { return false; }
   }
 
+  /* 🧱 بناء 462 (طلب المالك 08/12): تأكيد الحفظ يظهر فورًا — «تم الحفظ — جارٍ الرفع» — والموجة
+     تكمل في الخلفية. الحالة النهائية دايمًا واضحة: ✅ متأكدة / ❌ مرفوعتش مع زرار إعادة محاولة /
+     📥 محفوظة على الجهاز والرفع في الخلفية. ممنوع الشاشة تفضل «جارٍ الرفع» للأبد. */
+  function posCloudChip(text, kind, withRetry) {
+    let el = document.getElementById("posCloudChip");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "posCloudChip";
+      el.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:9998;display:flex;align-items:center;gap:8px;" +
+        "padding:8px 12px;border-radius:10px;font-size:13px;font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,.18);" +
+        "background:#fff;border:1px solid #ddd;max-width:78vw";
+      el.innerHTML = '<span id="posCloudChipTxt"></span>' +
+        '<button id="posCloudChipBtn" class="btn" type="button" style="display:none;padding:2px 8px;font-size:12px">🔄 إعادة المحاولة</button>';
+      document.body.appendChild(el);
+      const btn = el.querySelector("#posCloudChipBtn");
+      if (btn) btn.addEventListener("click", function () {
+        try { invQueueRetry(); } catch (e) { }
+        btn.style.display = "none";
+        try { toast("🔄 بيحاول يرفع الفواتير المعلّقة تاني…", "info"); } catch (e) { }
+      });
+    }
+    const txt = el.querySelector("#posCloudChipTxt");
+    const btn = el.querySelector("#posCloudChipBtn");
+    if (txt) txt.textContent = text;
+    if (btn) btn.style.display = withRetry ? "" : "none";
+    const colors = {
+      ok: ["#e8f7ee", "#1b7a3f", "#bfe6cc"],
+      wait: ["#eef4ff", "#1f4fa3", "#cfdcf7"],
+      fail: ["#fdeaea", "#a11d1d", "#f3c7c7"],
+      warn: ["#fff6e5", "#8a5a00", "#f0dcb3"]
+    };
+    const c = colors[kind] || colors.wait;
+    el.style.background = c[0]; el.style.color = c[1]; el.style.borderColor = c[2];
+    el.hidden = false;
+    clearTimeout(el.__mzHide);
+    if (kind === "ok") el.__mzHide = setTimeout(function () { try { el.hidden = true; } catch (e) { } }, 6000);
+  }
   function posCloudConfirm451(invId, no) {
     const id = Number(invId) || 0;
     if (!(id > 0)) return;
@@ -24225,18 +24262,36 @@ id: nextVoucherId(),
     try { online = !!A.online; } catch (e) { }
     if (!online) {
       try { toast("📴 الفاتورة " + num + " محفوظة على الجهاز — أوفلاين، وهتترفع للسحابة أول ما الشبكة ترجع.", "warning"); } catch (e) { }
+      try { posCloudChip("📴 " + num + " محفوظة على الجهاز (أوفلاين)", "warn", false); } catch (e) { }
       return;
     }
-    const settle = function (tries) {
+    /* ١) تأكيد فوري: الحفظ خلص على الجهاز، والرفع شغال في الخلفية */
+    try { toast("💾 تم الحفظ — فاتورة " + num + " — جارٍ الرفع للسحابة…", "info"); } catch (e) { }
+    try { posCloudChip("⏳ " + num + " — جارٍ الرفع…", "wait", false); } catch (e) { }
+    let tries = 0;
+    const settle = function () {
       let st = "wait";
       try { if (typeof syncedHas === "function" && syncedHas("sales", id)) st = "ok"; } catch (e) { }
       try { if (st !== "ok" && invQFailedArr("sales").indexOf(id) >= 0) st = "fail"; } catch (e) { }
-      if (st === "ok") { try { toast("✅ الفاتورة " + num + " محفوظة ومتأكدة على السحابة.", "success"); } catch (e) { } return; }
-      if (st === "fail") { try { toast("⚠️ الفاتورة " + num + " محفوظة على الجهاز بس — مرفوعتش للسحابة. شوف «📤 طابور الرفع».", "warning"); } catch (e) { } return; }
-      if (tries > 0) { setTimeout(function () { settle(tries - 1); }, 1500); return; }
-      try { toast("⚠️ الفاتورة " + num + " محفوظة على الجهاز، والرفع لسه ما خلصش — تابعها من «📤 طابور الرفع».", "warning"); } catch (e) { }
+      if (st === "ok") {
+        /* ٢) تأكيد نهائي */
+        try { toast("✅ الفاتورة " + num + " محفوظة ومتأكدة على السحابة.", "success"); } catch (e) { }
+        try { posCloudChip("✅ " + num + " — متأكدة على السحابة", "ok", false); } catch (e) { }
+        return;
+      }
+      if (st === "fail") {
+        /* ٣) فشل صريح + إعادة محاولة */
+        try { toast("⚠️ الفاتورة " + num + " محفوظة على الجهاز بس — مرفوعتش للسحابة. دوس «إعادة المحاولة» في الشريط.", "warning"); } catch (e) { }
+        try { posCloudChip("❌ " + num + " — مرفوعتش للسحابة", "fail", true); } catch (e) { }
+        return;
+      }
+      tries += 1;
+      if (tries <= 45) { setTimeout(settle, 2000); return; }
+      /* مهلة نهائية (٩٠ ثانية): الحالة تبقى صادقة وثابتة، مش «جارٍ الرفع» للأبد */
+      try { toast("📥 الفاتورة " + num + " محفوظة على الجهاز — الرفع لسه شغال في الخلفية. تقدر تكمّل شغل وتتابعها من «📤 حالة الرفع».", "warning"); } catch (e) { }
+      try { posCloudChip("📥 " + num + " — محفوظة، والرفع في الخلفية", "warn", true); } catch (e) { }
     };
-    setTimeout(function () { settle(5); }, 1500);
+    setTimeout(settle, 1200);
   }
 
   function posServerInvoiceNo() {
