@@ -1890,7 +1890,9 @@
         }
       });
       return Promise.all(iso).then(function () {
-        if (list.some(function (x) { return !x.ok; })) syncFailed("rows_batch", rpcErr);
+        /* 🧱 بناء 429: لو السبب بصمة تفريغ قديمة (STALE_RESET_EPOCH) مفيش «فشل رفع» نعرضه —
+           رسالة التفريغ هي اللي بتظهر، وإعادة التحميل بتمسح الكاش وتسحب الحالة النظيفة. */
+        if (!W.staleEpochSeen && list.some(function (x) { return !x.ok; })) syncFailed("rows_batch", rpcErr);
         settleBatch(waiters, perName, false);
       });
     });
@@ -2276,7 +2278,10 @@
 
   function push(name) {
     var t = syncOne(name);
-    return t.catch(function (e) { syncFailed(name, e); return false; });
+    return t.catch(function (e) {
+      if (isStaleEpochReject(e)) { handleStaleEpoch(e); return false; }
+      syncFailed(name, e); return false;
+    });
   }
 
   // تحميل كل الجداول إلى الحالة المحلية
