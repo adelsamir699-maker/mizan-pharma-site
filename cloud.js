@@ -168,6 +168,46 @@
     try { if (DATA.onSyncError) DATA.onSyncError(what, err); } catch (e) { }
   }
 
+  /* 🧱 بناء 423: الرفض الدائم من السيرفر (قيد نوع/صلاحية/معامل) مش بيعدّي بإعادة المحاولة.
+     قبل كده الدفعة الذرّية كانت بترجع للطابور وتتعاد كل شوية للأبد ⇒ السيرفر يرفضها
+     ويسجّل خطأ كل مرة، والمستخدم مش عارف حاجة. دلوقتي: الرفض الدائم بيتسجّل «مرفوض»
+     بالسطر، وما بيتعادش تلقائيًا، وبيتعرض للمستخدم برسالة السيرفر نفسها. */
+  var SYNC_REJECT_KEY = "mizan_sync_rejected_v1";
+  function syncRejectLoad() {
+    try { var o = JSON.parse(localStorage.getItem(SYNC_REJECT_KEY) || "{}"); return (o && typeof o === "object") ? o : {}; } catch (e) { return {}; }
+  }
+  function syncRejectSave(o) { try { localStorage.setItem(SYNC_REJECT_KEY, JSON.stringify(o || {})); } catch (e) { } }
+  function syncRejectK(table, id) { return String(table) + ":" + Number(id); }
+  function syncRejectMark(table, id, msg) {
+    if (!table || !(Number(id) > 0)) return;
+    var o = syncRejectLoad();
+    o[syncRejectK(table, id)] = { t: Date.now(), msg: String(msg || "").slice(0, 300) };
+    syncRejectSave(o);
+  }
+  function syncRejectHas(table, id) { return !!syncRejectLoad()[syncRejectK(table, id)]; }
+  function syncRejectClear(table, id) {
+    var o = syncRejectLoad(), k = syncRejectK(table, id);
+    if (o[k]) { delete o[k]; syncRejectSave(o); }
+  }
+  function syncRejectClearAll() { syncRejectSave({}); }
+  function syncRejectList() {
+    var o = syncRejectLoad();
+    return Object.keys(o).map(function (k) {
+      var p = k.split(":");
+      return { table: p[0], id: Number(p[1]), at: o[k].t, msg: o[k].msg };
+    });
+  }
+  /* الرفض الدائم = السيرفر فهم الطلب ورفضه (قيد/نوع/صلاحية/معامل). مش بنسجّل 23505 هنا
+     لأنه ليه مسار معالجة خاص (resolveBatchDupRefs) وبيرجع يتبعت بعد فكّ التكرار. */
+  function isPermanentReject(e) {
+    if (!e) return false;
+    var code = String(e.code || "");
+    var msg = String(e.message || e.details || e.hint || "");
+    if (/^(23514|42501|22023|22P02|42804)$/.test(code)) return true;
+    if (/لازم يكون نوعه|مكرر في نفس الشركة|permission denied for function|violates check constraint|invalid input syntax/i.test(msg)) return true;
+    return false;
+  }
+
   // 🆕 إصلاح «الوحدة فاضية في الفاتورة»: الوحدة كانت بتضيع لأن جدول products على السحابة
   // مالوش عمود unit، فـ fromCloud كانت بترجعلها "" ثابت → كل صنف بيفقد وحدته بعد أول
   // تنزيل، والفواتير الجديدة بتتسجّل بوحدة فاضية. الحلول:
@@ -1537,7 +1577,7 @@
     var local = rowsOverride || (meta.local && meta.local()) || [];
     var want = {};
     (ids || []).forEach(function (id) { var n = Number(id); if (n > 0) want[n] = 1; });
-    var rows = local.filter(function (r) { return want[Number(r.id)]; }).map(function (r) {
+    var rows = local.filter(function (r) { return want[Number(r.id)] && !syncRejectHas(name, r.id); }).map(function (r) {
       return meta.toCloud(r);
     });
     var rem = (removed || []).map(Number).filter(function (n) { return n > 0; });
@@ -1623,6 +1663,7 @@
         return true;
       });
     }).catch(function (e) {
+      try { W.lastPushErr = W.lastPushErr || {}; W.lastPushErr[name] = e; } catch (x) { }
       syncFailed(name, e);
       return false;
     });
@@ -1658,7 +1699,7 @@
     var want = {};
     (ids || []).forEach(function (id) { var n = Number(id); if (n > 0) want[n] = 1; });
     var idMap = (W.idMap && W.idMap[name]) || {};
-    var rows = local.filter(function (r) { return want[Number(r.id)]; }).map(function (r) {
+    var rows = local.filter(function (r) { return want[Number(r.id)] && !syncRejectHas(name, r.id); }).map(function (r) {
       var row = meta.toCloud(r);
       var cid = idMap[Number(r.id)];
       if (cid) row.id = cid;
@@ -1784,10 +1825,19 @@
       var ids = Object.keys(pending[n].ids).map(Number);
       var rem = Object.keys(pending[n].removed).map(Number);
       var rowsOverride = pending[n].rowsOverride;
-      return pushSubsetRows(n, ids, rem, rowsOverride).then(function (ok) { return { n: n, ok: ok === true }; })
-        .catch(function () { return { n: n, ok: false }; });
+      return pushSubsetRows(n, ids, rem, rowsOverride).then(function (ok) { return { n: n, ok: ok === true, ids: ids }; })
+        .catch(function (err) { return { n: n, ok: false, err: err, ids: ids }; });
     })).then(function (list) {
-      list.forEach(function (x) { perName[x.n] = x.ok; });
+      list.forEach(function (x) {
+        perName[x.n] = x.ok;
+        if (x.ok) return;
+        var err = x.err || (W.lastPushErr && W.lastPushErr[x.n]) || rpcErr;
+        /* 🧱 بناء 423: جدول اترفض رفض دائم ⇒ نسجّل سطوره «مرفوضة» وبنوقف إعادة المحاولة
+           التلقائية، وبنسيب باقي الجداول ترفع عادي. */
+        if (isPermanentReject(err)) {
+          (x.ids || []).forEach(function (id) { syncRejectMark(x.n, id, err && (err.message || err.details || err)); });
+        }
+      });
       if (list.some(function (x) { return !x.ok; })) syncFailed("rows_batch", rpcErr);
       settleBatch(waiters, perName, false);
     });
@@ -1968,6 +2018,13 @@
       var msg = String((e && (e.message || e.details || e.code)) || e || "");
       if (useV2 && /PGRST202|42883|could not find the function/i.test(msg)) W.v2Missing = true;
       var needsDirect = /too large|silent skip|PGRST202|42883|could not find the function|does not exist|404/i.test(msg);
+      /* 🧱 بناء 423: رفض دائم ⇒ ما نرجعش الدفعة للطابور (كانت بتلف للأبد). بنفكّها جدول جدول
+         مرة واحدة، والجدول اللي يترفض رفض دائم بيتسجّل «مرفوض» وما بيتعادش تلقائيًا. */
+      if (isPermanentReject(e)) {
+        try { syncFailed("rows_batch", e); } catch (x) { }
+        fallbackBatch(pending, built, waiters, e);
+        return;
+      }
       if ((atomic || chunks.length > 1) && !needsDirect) {
         try { syncFailed("rows_batch", e); } catch (x) { }
         settleBatch(waiters, {}, false);
@@ -2653,6 +2710,18 @@
     setJournalRefAudit: function (fn) { if (typeof fn === "function") W.journalRefAudit = fn; },
     needsSeed: function () {
       return Object.keys(W.pendingLocalIds || {}).length > 0;
-    }
+    },
+    /* 🧱 بناء 423: السطور المرفوضة رفضًا دائمًا من السحابة — للعرض والمسح بعد التصليح. */
+    syncRejected: syncRejectList,
+    clearSyncReject: syncRejectClear,
+    clearAllSyncReject: syncRejectClearAll
   };
+  try {
+    window.MIZAN_SYNC_REJECT = {
+      list: syncRejectList,
+      clear: syncRejectClear,
+      clearAll: syncRejectClearAll,
+      isPermanent: isPermanentReject
+    };
+  } catch (e) { }
 })();

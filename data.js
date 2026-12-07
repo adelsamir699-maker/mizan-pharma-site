@@ -775,6 +775,24 @@
   }
   // requestAccess يُستدعى فورًا بعد الدخول قبل فتح الشاشات
   function requestAccess() {
+    /* 🧱 بناء 423: بلا جلسة، النداء بيطلع بمفتاح anon والسيرفر يردّه «permission denied
+       for function mizan_access» ويتسجّل خطأ كل مرة. بنتأكد من الجلسة الأول — بلا شبكة. */
+    try {
+      var gs = (sb && sb.auth && typeof sb.auth.getSession === "function") ? sb.auth.getSession() : null;
+      if (gs && typeof gs.then === "function") {
+        return gs.then(function (g) {
+          if (!g || !g.data || !g.data.session) {
+            var e0 = new Error("لا توجد جلسة دخول");
+            e0.noSession = true;
+            throw mizanAskErr(e0, "denied");
+          }
+          return requestAccessCall();
+        });
+      }
+    } catch (e) { }
+    return requestAccessCall();
+  }
+  function requestAccessCall() {
     var pr;
     try { pr = sb.rpc("mizan_access"); }
     catch (e) { return Promise.reject(mizanAskErr(e, mizanAskTransport(e) ? "unreachable" : "denied")); }
