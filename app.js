@@ -23075,6 +23075,20 @@ id: nextVoucherId(),
     ds = ds.filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); }).sort();
     return ds.length ? ds[0] : todayISO();
   }
+  /* بناء 124 — طرف الدائن للتسوية الافتتاحية ماينفعش يكون حساب المجموعة النقدية نفسه (1.1.1):
+     كان بيتراكم عليه رصيد دائن وهمي والتقرير يطلعه سطرًا «غير مربوط بخزينة»، ويخلي الصندوق الرئيسي يبان مدينًا.
+     الطرف الصحيح حساب افتتاحي من حقوق الملكية (3.2 الأرباح المحتجزة — نفس الاصطلاح المستخدم في تسوية ض.ق.م الافتتاحية). */
+  function openingEquityAcc() {
+    var a = (accounts || []).find(function (x) { return x && String(x.code) === "3.2" && x.isActive !== false; });
+    if (a) return a;
+    a = (accounts || []).find(function (x) { return x && String(x.code) === "3.1" && x.isActive !== false; });
+    if (a) return a;
+    var root = (accounts || []).find(function (x) { return x && String(x.code) === "3" && x.isActive !== false; });
+    var acc = { id: nextAccountId(), code: "3.2", nameAr: "الأرباح المحتجزة", type: "equity", parentId: root ? root.id : 0, openingBalance: 0, isActive: true };
+    accounts.push(acc);
+    try { saveAccounts(); } catch (e) { }
+    return acc;
+  }
   function syncTreasuryOpeningEntry(t) {
     if (!t || !treasurySubOn()) return null;
     var refId = "TACC:" + t.id;
@@ -23090,11 +23104,11 @@ id: nextVoucherId(),
       }
       return null;
     }
-    var sub = ensureTreasuryAcc(t), parent = treasuryParentAcc(t);
-    if (!sub || !parent || Number(sub.id) === Number(parent.id)) return null;
+    var sub = ensureTreasuryAcc(t), parent = treasuryParentAcc(t), eq = openingEquityAcc();
+    if (!sub || !parent || Number(sub.id) === Number(parent.id) || !eq) return null;
     var lines = opening > 0
-      ? [{ accountId: Number(sub.id), debit: opening, credit: 0 }, { accountId: Number(parent.id), debit: 0, credit: opening }]
-      : [{ accountId: Number(sub.id), debit: 0, credit: -opening }, { accountId: Number(parent.id), debit: -opening, credit: 0 }];
+      ? [{ accountId: Number(sub.id), debit: opening, credit: 0 }, { accountId: Number(eq.id), debit: 0, credit: opening }]
+      : [{ accountId: Number(sub.id), debit: 0, credit: -opening }, { accountId: Number(eq.id), debit: -opening, credit: 0 }];
     var desc = "تسوية افتتاحية — " + (t.name || "خزينة") + " — " + fmt(Math.abs(opening)) + " ج.م";
     var j = existing[0];
     if (j) {
