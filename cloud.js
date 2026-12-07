@@ -620,7 +620,14 @@
         // ماسك قيمة قديم كان بيرجع يكتبها فوق تعديل المستخدم (شكوى المالك:
         // يخلي البنك صفر → «تم الحفظ» → يرجع 50,000). الرصيد الافتتاحي بيتكتب
         // دلوقتي بأمر مباشر لسطره هو فقط في setTreasuryOpening.
-        var out = { id: detUuid("treasury", r.id), org_id: DATA.orgId(), local_id: r.id,
+        /* 🧱 بناء 434: الهوية السحابية بتيجي من السطر نفسه لو معروفة (__cloudId)، وإلا من
+           idMap، وأخيرًا الرقم الحتمي. قبل كده الكتابة كانت بتحسب رقم حتمي مختلف عن الـ uuid
+           المخزّن (سطور قديمة اتولدت بأرقام عشوائية) ⇒ upsert بيعمل **سطر مكرر** بنفس
+           local_id، والقراءة بعدها تقرا السطر القديم وتقول «ما اتحفظش». */
+        var knownTid = (r && r.__cloudId) ||
+          (W.idMap && W.idMap.treasury && W.idMap.treasury[Number(r.id)]) ||
+          detUuid("treasury", r.id);
+        var out = { id: knownTid, org_id: DATA.orgId(), local_id: r.id,
           name: r.name, type: r.type || "cash", account_no: r.accountNo || "",
           balance: r.balance || 0,
           is_active: r.isActive !== false };
@@ -2656,7 +2663,17 @@
     var prevOpening = Number(row.openingBalance) || 0;
     row.openingBalance = amt;
     var flagged = Object.assign({}, row, { __openingSync: true });
-    return Promise.resolve(pushRows("treasury", [row.id], [], [flagged]))
+    /* 🧱 بناء 434: نقرا الـ uuid الحقيقي للسطر من السحابة قبل الكتابة، عشان التحديث يروح
+       على السطر الموجود مش على سطر جديد بنفس الرقم المحلي. */
+    var resolveCloudId = Promise.resolve(_sb().from("treasury").select("id, local_id")
+      .eq("org_id", DATA.orgId()).eq("local_id", Number(row.id)).limit(1))
+      .then(function (s) {
+        var r0 = (s && s.data && s.data[0]) || null;
+        if (r0 && r0.id) flagged.__cloudId = r0.id;
+        return null;
+      })
+      .catch(function () { return null; });
+    return resolveCloudId.then(function () { return pushRows("treasury", [row.id], [], [flagged]); })
       .then(function (ok) {
         if (ok === false) {
           row.openingBalance = prevOpening;
