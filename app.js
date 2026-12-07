@@ -32954,7 +32954,7 @@ const pwEye = document.getElementById("btnShowPass");
     const until = end ? daysUntil(end) : null;
     const dead = o.plan_status === "expired" || (until !== null && until < 0);
     const btns = '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' +
-      (LIC_DL_URL ? '<a class="btn small dark" href="' + LIC_DL_URL + '" target="_blank" rel="noopener" download title="'+ LIC_NAME +' المكتبي 1.0.5 — ملف واحد" onclick="event.stopPropagation()">⬇️ النسخة المكتبية</a>' : '') +
+      '<button class="btn small dark" type="button" onclick="event.stopPropagation();window.__licDl(this)" title="'+ LIC_NAME +' المكتبي 1.0.7 — ملف واحد جاهز">⬇️ النسخة المكتبية</button>' +
       '<button class="btn small blue" type="button" onclick="event.stopPropagation();window.__licCopy(\'' + orgId + '\')" title="انسخ رسالة التفعيل للعميل">📋 رسالة التفعيل</button>' +
       (o.protected ? "" : (dead
         ? '<button class="btn small teal" type="button" onclick="event.stopPropagation();window.__licRestore(\'' + orgId + '\')" title="إرجاع تاريخ الاشتراك المحفوظ">✅ إرجاع التفعيل</button>'
@@ -32972,7 +32972,33 @@ const pwEye = document.getElementById("btnShowPass");
      العميل اللي اشتراكه ساري بيشوفه في حسابه ويحمّله من هنا. */
   /* كل موقع بيعرض نسخته المكتبية هو بس: ميزان ← Mizan.exe · فارما ← MizanPharma.exe */
   const LIC_PH = APP_TAG === "pharma";
-  const LIC_DL_URL = "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/download/v1.0.6/" + (LIC_PH ? "MizanPharma-1.0.6-win-x64.zip" : "Mizan-1.0.6-win-x64.zip");
+  /* 🧩 بناء 424: الملف الكامل للنسخة المكتبية أكبر من حد جيت هب للملف الواحد، فبيتخزن جزئين
+     على نفس الموقع، والزرار بيجيبهم ويجمعهم في المتصفح ويسلّم العميل ملف واحد جاهز. */
+  const LIC_DL_NAME = LIC_PH ? "MizanPharma-1.0.7-win-x64.zip" : "Mizan-1.0.7-win-x64.zip";
+  const LIC_DL_PARTS = [
+    "https://adelsamir699-maker.github.io/" + LIC_DL_NAME + ".part0",
+    "https://adelsamir699-maker.github.io/" + LIC_DL_NAME + ".part1"
+  ];
+  function licDownloadDesktop(btn) {
+    const old = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "… جاري تجهيز الملف"; }
+    Promise.all(LIC_DL_PARTS.map(function (u) {
+      return fetch(u).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); });
+    })).then(function (parts) {
+      const blob = new Blob(parts, { type: "application/zip" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = LIC_DL_NAME;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      if (btn) { btn.disabled = false; btn.textContent = old; }
+    }).catch(function (e) {
+      if (btn) { btn.disabled = false; btn.textContent = old; }
+      alert("تعذّر تجهيز الملف: " + ((e && e.message) || e) + "\nجرّب تاني، أو نزّل الجزئين من نفس الرابط.");
+    });
+  }
+  window.__licDl = licDownloadDesktop;
+  const LIC_DL_URL = ""; /* مافيش ملف واحد مباشر — التحميل بيتجمع من الأجزاء */
   const LIC_NAME = LIC_PH ? "ميزان فارما" : "ميزان";
   const LIC_EXE = LIC_PH ? "MizanPharma.exe" : "Mizan.exe";
   /* 🚪 البوابة: الشركة تشوف النسخة المكتبية بس لو اشتراكها مفتوح ومش منتهي.
@@ -32988,12 +33014,12 @@ const pwEye = document.getElementById("btnShowPass");
     return end.getTime() >= now.getTime();
   }
   function licCustomerHtml(acc) {
-    if (!LIC_DL_URL || !licEntitled(acc)) return "";
+    if (!LIC_DL_PARTS.length || !licEntitled(acc)) return "";
     const until = acc.plan_end ? ("الترخيص ساري حتى " + esc(String(acc.plan_end).slice(0, 10))) : "تفعيل مدى الحياة";
     return '<div class="status-note" style="margin-top:10px;border:1px solid var(--line,#d9dee7);border-radius:10px;padding:10px">' +
       '<b>💻 النسخة المكتبية من ' + LIC_NAME + '</b><br>' +
       'شركتك مسموح لها بتشغيل النسخة المكتبية — ' + until + '.<br>' +
-      '<a class="btn small blue" style="display:inline-block;margin-top:8px" href="' + LIC_DL_URL + '" target="_blank" rel="noopener" download>⬇️ تنزيل النسخة المكتبية</a>' +
+      '<button class="btn small blue" type="button" style="display:inline-block;margin-top:8px" onclick="window.__licDl(this)">⬇️ تنزيل النسخة المكتبية</button>' +
       '<div style="margin-top:8px">بعد التنزيل: فك الضغط، افتح <b>' + LIC_EXE + '</b>، اكتب اسم مستخدم الشركة وكلمة المرور، واضغط «تفعيل بالحساب». الإنترنت مطلوب وقت التفعيل بس.</div>' +
       '</div>';
   }
@@ -33015,7 +33041,7 @@ const pwEye = document.getElementById("btnShowPass");
     const user = o.admin_username || "";
     const lines = [
       "خطوات تفعيل النسخة المكتبية من " + LIC_NAME + ":",
-      LIC_DL_URL ? ("1) نزّل النسخة من: " + LIC_DL_URL) : "1) النسخة المكتبية هتوصلك من " + LIC_NAME + " على واتس.",
+      "1) من حسابك على الموقع اضغط «⬇️ تنزيل النسخة المكتبية» — الملف " + LIC_DL_NAME + " بيتجهز وينزل لوحده.",
       "2) افتح البرنامج — هتظهر شاشة تفعيل.",
       "3) اكتب اسم مستخدم الشركة" + (user ? " (" + user + ")" : "") + " وكلمة المرور اللي بتدخل بيهم على " + LIC_NAME + ".",
       "4) اضغط «تفعيل بالحساب».",
