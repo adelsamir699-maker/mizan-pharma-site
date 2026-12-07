@@ -1409,9 +1409,16 @@
              القديمة كانت بتعيد اشتقاق الافتتاحي من الرصيد كل مرة ⇒ أي حركة جديدة تُبتلع
              والرصيد ما يتغيّرش أبدًا («التحويل مش بيحوّل»). */
       const stored = round2(Number(tr.balance) || 0);
+      const openingNow = round2(Number(tr.openingBalance) || 0);
       if (moves === 0) {
-        tr.balance = stored;
-        if (!Number(tr.openingBalance) && stored !== 0) tr.openingBalance = stored;
+        /* بناء 122 — مزامنة مع الويب (بناء 305): حساب مفيش عليه أي حركة رصيده = افتتاحيه بالحرف.
+           القاعدة القديمة كانت بتسيب الرصيد المحفوظ (صفر) وتعتبره هو الحقيقة، فتعديل الافتتاحي من شاشة الخزينة كان بيتخزن وما بيحرّكش الرصيد.
+           الصفر المقصود لسه محفوظ: لو الافتتاحي نفسه صفر، الرصيد المحفوظ اليدوي هو الحقيقة وبيتثبّت افتتاحيًا. */
+        if (openingNow !== 0) tr.balance = openingNow;
+        else {
+          tr.balance = stored;
+          if (stored !== 0) tr.openingBalance = stored;
+        }
       } else {
         tr.balance = Math.round(((Number(tr.openingBalance) || 0) + txNet) * 100) / 100;
       }
