@@ -199,6 +199,32 @@
   }
   /* الرفض الدائم = السيرفر فهم الطلب ورفضه (قيد/نوع/صلاحية/معامل). مش بنسجّل 23505 هنا
      لأنه ليه مسار معالجة خاص (resolveBatchDupRefs) وبيرجع يتبعت بعد فكّ التكرار. */
+  /* 🧱 بناء 425: الرفض الدائم كان بيتلطّخ على كل سطور الدفعة، فالسطر السليم يتلطّخ «مرفوض»
+     وما بترفعش تعديلاته بعد كده أبدًا. دلوقتي بنقسّم الدفعة نصّين لحد ما نوصل للسطر اللي
+     السيرفر رافضه فعلًا، ونلطّخه هو بس، وأي سطر يطلع بنشيل عنه العلامة. */
+  function pushIsolateRejects(name, ids, removed, rowsOverride, fallbackMsg) {
+    var list = (ids || []).map(Number).filter(function (n) { return n > 0; });
+    if (!list.length) return Promise.resolve();
+    function split(chunk, rem) {
+      if (chunk.length === 1) {
+        var e = (W.lastPushErr && W.lastPushErr[name]) || null;
+        syncRejectMark(name, chunk[0], (e && (e.message || e.details)) || fallbackMsg || "");
+        return Promise.resolve();
+      }
+      var half = Math.ceil(chunk.length / 2);
+      return pushSubsetRows(name, chunk.slice(0, half), rem || [], rowsOverride).then(function (ok) {
+        if (ok === true) chunk.slice(0, half).forEach(function (id) { syncRejectClear(name, id); });
+        else return split(chunk.slice(0, half), rem);
+      }, function () { return split(chunk.slice(0, half), rem); }).then(function () {
+        return pushSubsetRows(name, chunk.slice(half), [], rowsOverride).then(function (ok) {
+          if (ok === true) chunk.slice(half).forEach(function (id) { syncRejectClear(name, id); });
+          else return split(chunk.slice(half), []);
+        }, function () { return split(chunk.slice(half), []); });
+      });
+    }
+    return split(list, removed);
+  }
+
   function isPermanentReject(e) {
     if (!e) return false;
     var code = String(e.code || "");
@@ -1821,6 +1847,7 @@
   function fallbackBatch(pending, built, waiters, rpcErr) {
     var names = Object.keys(pending);
     var perName = {};
+    var iso = [];
     return Promise.all(names.map(function (n) {
       var ids = Object.keys(pending[n].ids).map(Number);
       var rem = Object.keys(pending[n].removed).map(Number);
@@ -1835,11 +1862,15 @@
         /* 🧱 بناء 423: جدول اترفض رفض دائم ⇒ نسجّل سطوره «مرفوضة» وبنوقف إعادة المحاولة
            التلقائية، وبنسيب باقي الجداول ترفع عادي. */
         if (isPermanentReject(err)) {
-          (x.ids || []).forEach(function (id) { syncRejectMark(x.n, id, err && (err.message || err.details || err)); });
+          /* 🧱 بناء 425: بنعزل السطر المرفوض بدل ما نلطّخ الدفعة كلها. */
+          iso.push(pushIsolateRejects(x.n, x.ids || [], [], (pending[x.n] || {}).rowsOverride,
+            err && (err.message || err.details || err)));
         }
       });
-      if (list.some(function (x) { return !x.ok; })) syncFailed("rows_batch", rpcErr);
-      settleBatch(waiters, perName, false);
+      return Promise.all(iso).then(function () {
+        if (list.some(function (x) { return !x.ok; })) syncFailed("rows_batch", rpcErr);
+        settleBatch(waiters, perName, false);
+      });
     });
   }
 
