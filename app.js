@@ -29117,6 +29117,16 @@ id: nextVoucherId(),
   // حفظ تبويب واحد فقط (منفصل لكل قائمة): يرسل جزئه فقط دون المساس بالباقي
   function saveSettPane(prefix, type, opts) {
     const isOwner = prefix === "s";
+    /* 🧱 بناء 458 (ويب) / 127 (فارما): زرار «حفظ» بتاع الصفحة كان شغال والنافذة (إضافة/تعديل سطر)
+       مفتوحة — فالمستخدم يكتب سطر ويضغط حفظ الصفحة فيتحفظ باللي في القائمة من غيره ومدخله يضيع
+       والرسالة تقول نجاح. دلوقتي بنمنع الحفظ طول ما فيه نافذة ظاهرة، وبنقول له يحفظها أو يقفلها.
+       مسار حفظ النافذة نفسه مش بيتأثر: بيتقفل الـoverlay قبل ما ينادي الحفظ. */
+    try {
+      if (document.querySelector(".modal-overlay:not([hidden])")) {
+        toast("فيه نافذة مفتوحة — احفظ النافذة أو اقفلها الأول، وبعدها احفظ القائمة.", "warning");
+        return;
+      }
+    } catch (e) { }
     const ttl = type === "org" ? "بيانات المنشأة" : type === "tax" ? "الضريبة والفواتير" : (SETT_TYPES[type] ? SETT_TYPES[type].title : type);
     let payload = {};
     const paneKey = (type === "org" || type === "tax") ? null : (SETT_TYPES[type] ? SETT_TYPES[type].key : null);
