@@ -1616,6 +1616,9 @@
   // بنسأل عليها بنداء مصغّر (id, local_id) مقسّم لدفعات.
   function pushSubsetRows(name, ids, removed, rowsOverride) {
     var meta = META[name];
+    /* 🧱 بناء 430: بعد ما نعرف إن بصمة الجهاز قديمة (STALE_RESET_EPOCH) مفيش أي محاولة
+       رفع تانية — لا دفعة ولا احتياطي. الجهاز هيتحدّث ويعيد التحميل بدل ما يفضل يحاول. */
+    if (W.staleEpochSeen) return Promise.resolve(false);
     if (!meta || !DATA.isOnline() || !DATA.client()) return Promise.resolve(false);
     /* 🧱 بناء 243: كل محاولة رفع بتبدأ بقائمة فشل فاضية — عشان اللي يرجع
        للتطبيق يبقى فشل **المحاولة دي** بس، مش بقايا محاولة قديمة. */
