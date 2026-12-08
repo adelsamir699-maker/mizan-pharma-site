@@ -2286,12 +2286,34 @@
 
   /* 🧱 بناء 241: مصالحة الأصناف مع السحابة (نفس قرار طوابير الصفوف: add-only،
      والزرعة اللي بتترجّع صفرًا لو السحابة ما ردّتش). */
+  /* بناء 466: كاش «الأرقام الموجودة على السحابة» — قراءة واحدة لكل الجداول (RPC) بدل طلب
+     لكل جدول في كل مصالحة. أي فشل = null ⇒ كل جدول يقرأ بنفسه زي الأول. */
+  let bulkHaveMap = null, bulkHaveAt = 0, bulkHaveOrg = "";
+  function bulkHave(name) {
+    if (!bulkHaveMap) return null;
+    const org = DATA.orgId ? DATA.orgId() : "";
+    if (bulkHaveOrg !== org) return null;
+    if (Date.now() - bulkHaveAt > 120000) return null;
+    return Object.prototype.hasOwnProperty.call(bulkHaveMap, name) ? bulkHaveMap[name] : null;
+  }
+  function primeBulkHave(names) {
+    if (!window.CLOUD || !window.CLOUD.listLocalIdsBulk) return Promise.resolve(null);
+    const org = DATA.orgId ? DATA.orgId() : "";
+    if (bulkHaveMap && bulkHaveOrg === org && (Date.now() - bulkHaveAt) < 60000) return Promise.resolve(bulkHaveMap);
+    return Promise.resolve(window.CLOUD.listLocalIdsBulk(names)).then(function (m) {
+      if (!m) return null;
+      bulkHaveMap = m; bulkHaveAt = Date.now(); bulkHaveOrg = org;
+      return m;
+    }, function () { return null; });
+  }
+
   function productsReconcile() {
     if (!A.online || A.adopting || A.cleaning || !window.CLOUD || !window.CLOUD.listLocalIds) {
       return Promise.resolve(0);
     }
     if (!DATA.orgId || !DATA.orgId()) return Promise.resolve(0);
-    return Promise.resolve(window.CLOUD.listLocalIds("products")).then((have) => {
+    const preBulk_products = bulkHave("products");
+    return Promise.resolve(preBulk_products || window.CLOUD.listLocalIds("products")).then((have) => {
       if (!have) return 0;
       let added = 0;
       (products || []).forEach((p) => {
@@ -2522,7 +2544,8 @@
       return Promise.resolve(0);
     }
     if (!DATA.orgId || !DATA.orgId()) return Promise.resolve(0);
-    return Promise.resolve(window.CLOUD.listLocalIds("accounts")).then((have) => {
+    const preBulk_accounts = bulkHave("accounts");
+    return Promise.resolve(preBulk_accounts || window.CLOUD.listLocalIds("accounts")).then((have) => {
       if (!have) return 0;
       let added = 0;
       (accounts || []).forEach((a) => {
@@ -3114,7 +3137,8 @@
         const localNow = listFn() || [];
         if (!localNow.length && !st.dirty.size && !st.removed.size) return Promise.resolve(0);
       } catch (e) { }
-      return Promise.resolve(window.CLOUD.listLocalIds(name)).then(function (have) {
+      const preBulk = bulkHave(name);
+      return Promise.resolve(preBulk || window.CLOUD.listLocalIds(name)).then(function (have) {
         if (!have) return 0;                       // زعلة نت/صلاحية = مافيش لمس خالص
         const gen = st.gen;
         let added = 0;
@@ -3284,6 +3308,9 @@
   function rowPushersReconcile() {
     if (rowPushersReconcileBusy) return Promise.resolve(0);
     rowPushersReconcileBusy = true;
+    const bulkNames = ALL_ROW_PUSHERS.map(function (p) { return p && p.name; })
+      .filter(Boolean).concat(["products", "accounts"]);
+    return primeBulkHave(bulkNames).then(function () {
     const one = function (p) {
       return Promise.resolve().then(function () { return p.reconcile(); }).catch(function () { return 0; });
     };
@@ -3299,6 +3326,7 @@
         try { if (typeof updateUpPendingBanner === "function") updateUpPendingBanner(); } catch (e) { }
       }
       return n;
+    }, function () { rowPushersReconcileBusy = false; return 0; });
     }, function () { rowPushersReconcileBusy = false; return 0; });
   }
 

@@ -2788,6 +2788,32 @@
       .catch(function (e) { console.warn("pharma delete " + table, e); return { error: e }; });
   }
 
+
+  /* بناء 466: قراءة واحدة لكل الأرقام المحلية على السحابة (بدل ~20 طلب + preflight لكل
+     جدول في كل مصالحة). نفس دلالة listLocalIds: فشل كامل = null ⇒ الطابور ما يتلمسش.
+     أي جدول مش رجع في الرد (مش موجود/مش متاح) مش بيتحسب — صاحبه يقرأ بنفسه زي الأول. */
+  function listLocalIdsBulk(names) {
+    if (!DATA.isOnline() || !DATA.client()) return Promise.resolve(null);
+    var o = cloudOrgId();
+    if (!o) return Promise.resolve(null);
+    var list = (names || []).filter(function (n) { return typeof n === "string" && /^[a-z][a-z0-9_]*$/.test(n); });
+    if (!list.length) return Promise.resolve(null);
+    var sb = _sb();
+    if (!sb || typeof sb.rpc !== "function") return Promise.resolve(null);
+    return sb.rpc("mizan_local_ids", { p_org: o, p_tables: list }).then(function (r) {
+      if (!r || r.error || !r.data || typeof r.data !== "object") return null;
+      var out = {};
+      Object.keys(r.data).forEach(function (k) {
+        var arr = r.data[k];
+        if (!Array.isArray(arr)) return;
+        var have = {};
+        arr.forEach(function (id) { if (id != null) have[Number(id)] = 1; });
+        out[k] = have;
+      });
+      return Object.keys(out).length ? out : null;
+    }).catch(function () { return null; });
+  }
+
   window.CLOUD = {
     pharmaPull: pharmaPull,
     pharmaUpsert: pharmaUpsert,
@@ -2798,6 +2824,7 @@
     unitBegin: unitBegin,
     unitEnd: unitEnd,
     listLocalIds: listLocalIds,
+    listLocalIdsBulk: listLocalIdsBulk,
     useBatchRows: useBatchRows,
     loadAll: loadAll,
     pullLazyTable: pullLazyTable,
