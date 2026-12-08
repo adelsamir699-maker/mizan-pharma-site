@@ -33509,7 +33509,7 @@ const pwEye = document.getElementById("btnShowPass");
     const until = end ? daysUntil(end) : null;
     const dead = o.plan_status === "expired" || (until !== null && until < 0);
     const btns = '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' +
-      '<button class="btn small dark" type="button" onclick="event.stopPropagation();window.__licDl(this)" title="'+ LIC_NAME +' المكتبي 1.0.7 — ملف واحد جاهز">⬇️ النسخة المكتبية</button>' +
+      '<button class="btn small dark" type="button" onclick="event.stopPropagation();window.__licDl(this)" title="'+ LIC_NAME +' المكتبي 1.0.8 — ملف واحد جاهز">⬇️ النسخة المكتبية</button>' +
       '<button class="btn small blue" type="button" onclick="event.stopPropagation();window.__licCopy(\'' + orgId + '\')" title="انسخ رسالة التفعيل للعميل">📋 رسالة التفعيل</button>' +
       (o.protected ? "" : (dead
         ? '<button class="btn small teal" type="button" onclick="event.stopPropagation();window.__licRestore(\'' + orgId + '\')" title="إرجاع تاريخ الاشتراك المحفوظ">✅ إرجاع التفعيل</button>'
@@ -33529,11 +33529,12 @@ const pwEye = document.getElementById("btnShowPass");
   const LIC_PH = APP_TAG === "pharma";
   /* 🧩 بناء 424: الملف الكامل للنسخة المكتبية أكبر من حد جيت هب للملف الواحد، فبيتخزن جزئين
      على نفس الموقع، والزرار بيجيبهم ويجمعهم في المتصفح ويسلّم العميل ملف واحد جاهز. */
-  const LIC_DL_NAME = LIC_PH ? "MizanPharma-1.0.7-win-x64.zip" : "Mizan-1.0.7-win-x64.zip";
-  /* STOP 2026-12-08: stopped 1.0.7 distribution - the package on the server has the import
-     defect (products end up empty on fresh devices). No download from the panel until the fixed
-     build ships. Undo: restore the two .part URLs after the fixed package is published. */
-  const LIC_DL_PARTS = [];
+  const LIC_DL_NAME = LIC_PH ? "MizanPharma-1.0.8-win-x64.zip" : "Mizan-1.0.8-win-x64.zip";
+    /* 2026-12-09: النسخة المكتبية 1.0.8 جاهزة (إصلاح الاستيراد + رسائل الرفض الظاهرة + نص الاستنى ٥ دقايق).
+     أصل واحد في إصدار جيت هب العام، والرابط بيتبني من نفس الاسم. */
+  const LIC_DL_PARTS = [
+    "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/download/v1.0.8/" + LIC_DL_NAME
+  ];
   function licDownloadDesktop(btn) {
     const old = btn ? btn.textContent : "";
     if (btn) { btn.disabled = true; btn.textContent = "… جاري تجهيز الملف"; }
@@ -33549,7 +33550,7 @@ const pwEye = document.getElementById("btnShowPass");
       if (btn) { btn.disabled = false; btn.textContent = old; }
     }).catch(function (e) {
       if (btn) { btn.disabled = false; btn.textContent = old; }
-      alert("تعذّر تجهيز الملف: " + ((e && e.message) || e) + "\nجرّب تاني، أو نزّل الجزئين من نفس الرابط.");
+      alert("تعذّر تجهيز الملف: " + ((e && e.message) || e) + "\nجرّب تاني، أو جرّب تاني بعد شوية.");
     });
   }
   window.__licDl = licDownloadDesktop;
