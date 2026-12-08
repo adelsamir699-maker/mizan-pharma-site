@@ -703,6 +703,12 @@
   function ready () {
     // الوضع المحلي (بدون سحابة) ما عندهوش مصدر إجباري؛ أما في وضع السحابة لازم
     // تكون الدفعات نزلت فعلًا قبل ما بوابة الوصفة/الصلاحية تسمح بالبيع.
+    // 🔧 بناء 200: لو مفيش سحب فارما متاح أصلًا (نسخة أوفلاين MIZAN_OFFLINE، أو بناء
+    //    مفيهوش CLOUD.pharmaPull) يبقى مفيش مصدر إجباري ⇒ البيع يفتح.
+    //    ولو فيه سحب حقيقي موجود، القفل يفضل شغّال لحد ما الدفعات تنزل فعلًا
+    //    (مش بنبيع على بيانات ناقصة).
+    var _canPull = !!(window.CLOUD && typeof window.CLOUD.pharmaPull === "function") && window.MIZAN_OFFLINE !== true;
+    if (!_canPull) return true;
     return !(A && A.online) || hydrated === true;
   }
   function hydrateFromCloud () {
