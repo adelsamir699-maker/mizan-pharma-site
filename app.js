@@ -3440,6 +3440,82 @@
     // نفس شرط اللي flush بيشترطه (مافيش رفعة بره شركة) — فالشريط ما يظهرش على شاشة الدخول.
     try { return !!(typeof DATA !== "undefined" && DATA.orgId && DATA.orgId()); } catch (e) { return false; }
   }
+  /* 🧱 بناء 467 (قرار المالك 08/12): الصف اللي اترفض رفضًا دائمًا لازم يبقى ظاهر ومعدود
+     لصاحب الشركة — «فيه N صف مرفوض مستني إصلاح» بتفاصيله، بدل ما الفجوة تحصل في الخفا.
+     المصدر هو نفسه مصدر العلامة (MIZAN_SYNC_REJECT)؛ العرض لصاحب الشركة/المالك بس. */
+  function rejEsc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function rejectedRowsList() {
+    try {
+      const R = window.MIZAN_SYNC_REJECT;
+      const l = (R && typeof R.list === "function") ? R.list() : [];
+      return Array.isArray(l) ? l : [];
+    } catch (e) { return []; }
+  }
+  function rejectedRowsVisibleToMe() {
+    try {
+      return (typeof isCompanyOwnerAcct === "function" && isCompanyOwnerAcct()) ||
+             (typeof isSuperAcct === "function" && isSuperAcct());
+    } catch (e) { return false; }
+  }
+  function ensureRejectedBar() {
+    let el = document.getElementById("rejSyncBar");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "rejSyncBar";
+      el.hidden = true;
+      el.style.cssText = "position:fixed;bottom:10px;left:10px;z-index:9998;background:#7a1f1f;color:#fff;" +
+        "border-radius:10px;padding:8px 12px;font:600 13px/1.6 system-ui,Tahoma,sans-serif;" +
+        "box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer;max-width:78vw;direction:rtl";
+      el.onclick = function () { openRejectedRowsModal(); };
+      document.body.appendChild(el);
+    }
+    if (!document.getElementById("mRejectedRows")) {
+      const ov = document.createElement("div");
+      ov.className = "modal-overlay";
+      ov.id = "mRejectedRows";
+      ov.hidden = true;
+      ov.innerHTML = "<div class='modal'><h3>⚠️ صفوف مرفوضة مستنية إصلاح</h3>" +
+        "<p style='font-size:12px;line-height:1.9'>الصفوف دي السحابة رفضتها رفضًا دائمًا، فهي محفوظة على الجهاز " +
+        "ولسه ما وصلتش. صلّح سبب الرفض (أو احذف الصف) وبعدها تترفع لوحدها.</p>" +
+        "<div id='rejRowsBody'></div>" +
+        "<div style='margin-top:10px;text-align:left'><button class='btn' type='button' id='btnRejClose'>إغلاق</button></div></div>";
+      document.body.appendChild(ov);
+      const b = ov.querySelector("#btnRejClose");
+      if (b) b.onclick = function () { hideModal("mRejectedRows"); };
+    }
+    return el;
+  }
+  function renderRejectedBar() {
+    const el = ensureRejectedBar();
+    if (!el) return;
+    const list = rejectedRowsList();
+    const show = list.length > 0 && inCompanySession() && rejectedRowsVisibleToMe();
+    if (!show) { el.hidden = true; return; }
+    el.textContent = "⚠️ فيه " + list.length + " صف مرفوض مستني إصلاح — اضغط للتفاصيل";
+    el.hidden = false;
+  }
+  function openRejectedRowsModal() {
+    const list = rejectedRowsList();
+    const box = document.getElementById("rejRowsBody");
+    if (!box) return;
+    if (!list.length) box.innerHTML = "<p>مافيش صفوف مرفوضة.</p>";
+    else {
+      const rows = list.map(function (x) {
+        const d = (x && x.at) ? new Date(Number(x.at)).toLocaleString("ar-EG") : "";
+        return "<tr><td>" + rejEsc(x.table) + "</td><td>" + rejEsc(x.id) + "</td><td>" +
+          rejEsc(x.msg) + "</td><td>" + rejEsc(d) + "</td></tr>";
+      }).join("");
+      box.innerHTML = "<table style='width:100%;font-size:12px;border-collapse:collapse'>" +
+        "<thead><tr><th>الجدول</th><th>رقم الصف</th><th>سبب الرفض</th><th>التاريخ</th></tr></thead>" +
+        "<tbody>" + rows + "</tbody></table>";
+    }
+    showModal("mRejectedRows");
+  }
+
   function updateUpPendingBanner() {
     /* 🛡 دفعة 317: الشريط مخفي بالكامل؛ الطابور والـ retry/startUpPendingWatch شغّالين زي ما هم. */
     const el = ensureUpPendingBar();
@@ -3466,6 +3542,7 @@
       try { healUnsynced(); } catch (e) { }
       // 🧱 بناء 247: نفس النبضة (بلا مؤقت جديد) بتحدّث حالة زرارَي السحابة في الهيدر.
       try { refreshSyncButtons(); } catch (e) { }
+      try { renderRejectedBar(); } catch (e) { }
     }, UP_PENDING_TICK_MS);
     updateUpPendingBanner();
     try { refreshSyncButtons(); } catch (e) { }
