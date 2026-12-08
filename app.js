@@ -454,12 +454,55 @@
         : "s:" + String(v).trim();
     }).join("|");
   }
-  function stripSeedRows(table, arr) {
-    const seed = SEED_ROWS[table];
-    if (!Array.isArray(arr) || !seed || !seed.length) return Array.isArray(arr) ? arr : [];
-    const dict = {};
-    seed.forEach((r) => { dict[seedSignature(table, r)] = 1; });
-    return arr.filter((r) => isSystemCashRow(r) || !dict[seedSignature(table, r)]);
+  /* 🧱 بناء 469 — الشيل بقى بالمعرّف، مش بالمحتوى:
+     البرنامج بيسجّل ids صفوف البذرة وقت ما يزرعها على الجهاز ده، وبعد كده الشيل بيتم بالـ id المسجّل ده بس.
+     المطابقة بالمحتوى (كود+اسم+تليفون+رصيد) كانت بتشيل صف حقيقي موجود على السحابة
+     لمجرد إنه صادف صف العرض التجريبي. وقاعدة المالك: أي صف موجود على السحابة أو وصلها
+     قبل كده ممنوع يتشال محليًا بأي سبب. */
+  const LS_SEED_IDS = "mizan_seed_ids_v1";
+  function seedIdsAll() {
+    try { return JSON.parse(localStorage.getItem(LS_SEED_IDS) || "{}") || {}; } catch (e) { return {}; }
+  }
+  function seedIdsSave(all) {
+    try { localStorage.setItem(LS_SEED_IDS, JSON.stringify(all || {})); } catch (e) { }
+  }
+  function seedIdsRecord(table, ids) {
+    if (!table || !Array.isArray(ids) || !ids.length) return;
+    const all = seedIdsAll();
+    const set = new Set((Array.isArray(all[table]) ? all[table] : []).map(Number));
+    ids.forEach(function (id) { if (id != null && Number(id) > 0) set.add(Number(id)); });
+    all[table] = Array.from(set);
+    seedIdsSave(all);
+  }
+  function seedIdsFor(table) {
+    const all = seedIdsAll();
+    return new Set((Array.isArray(all[table]) ? all[table] : []).map(Number));
+  }
+  /* استيراد سحابي اتعمل على الجهاز ده ⇒ المخزن كله جه من السحابة ⇒ مفيش بذرة تتشال */
+  function cloudImportSealed() {
+    try { return !!localStorage.getItem("mizan_pc_cloud_imported_v1"); } catch (e) { return false; }
+  }
+  /* شيل صفوف البذرة المسجّلة بالـ id بس — والمحمي: الموجود على السحابة، واللي وصلها قبل كده، والكيانات المحمية. */
+  function stripSeedRows(table, arr, cloudIds) {
+    if (!Array.isArray(arr)) return [];
+    if (cloudImportSealed()) return arr;
+    const ids = seedIdsFor(table);
+    if (!ids.size) return arr;
+    let synced = new Set();
+    try {
+      const all = syncedAll() || {};
+      synced = new Set((Array.isArray(all[table]) ? all[table] : []).map(Number));
+    } catch (e) { synced = new Set(); }
+    const cloud = (cloudIds && typeof cloudIds.has === "function") ? cloudIds : null;
+    return arr.filter(function (r) {
+      if (!r || r.id == null) return true;
+      const id = Number(r.id);
+      if (!ids.has(id)) return true;
+      if (isSystemCashRow(r)) return true;
+      if (synced.has(id)) return true;
+      if (cloud && cloud.has(id)) return true;
+      return false;
+    });
   }
   /* 🛡 بناء 309: الطابور الدائم (`mizan_outbox_v1:<org>`) وسجل «اللي وصل»
      (`mizan_synced_rows_v1:<org>`) بره `LS_ALL_KEYS` ومقفلين بالشركة، فمسح الجداول
@@ -547,7 +590,22 @@
     }
   }
   // يشيل الأسطر التجريبية من الذاكرة والكاش (بلا أي رفع للسحابة) — يرجع عدد المحذوف
-  function purgeDemoForCloudSession() {
+  /* 🧱 بناء 469: ids اللي السحابة رجّعتها في السحب الأخير — محمية من أي شيل */
+  function cloudIdMap() {
+    const S = (window.MIZAN_STATE || {});
+    const out = {};
+    const add = function (t, arr) {
+      const s = new Set();
+      (Array.isArray(arr) ? arr : []).forEach(function (r) { if (r && r.id != null) s.add(Number(r.id)); });
+      out[t] = s;
+    };
+    add("customers", S.customers);
+    add("suppliers", S.suppliers);
+    add("products", S.products);
+    add("txs", S.customer_txs || S.txs);
+    return out;
+  }
+  function purgeDemoForCloudSession(cloudIds) {
     // 🛡 بناء 122: النطاق بقى كامل — جداول المحتوى الأربعة + مستخدم admin التجريبي
     // وسجل النشاط التجريبي. الكيانات المحمية (العميل/المورد النقدي) ما تتشالش.
     const names = ["customers", "suppliers", "products", "txs", "users", "activity"];
@@ -564,7 +622,7 @@
     try {
       names.forEach((name) => {
         const cur = get[name]() || [];
-        const arr = stripSeedRows(name, cur);
+        const arr = stripSeedRows(name, cur, (cloudIds && cloudIds[name]) || null);
         removed += Math.max(0, cur.length - arr.length);
         set[name](arr);
         try { localStorage.setItem(keys[name], JSON.stringify(arr)); } catch (e) { }
@@ -2061,6 +2119,21 @@
       settings = Object.assign({}, defaultSettings);
       shifts = [];
       carTrips = [];
+    }
+    /* 🧱 بناء 469: سجّل ids صفوف البذرة اللي البرنامج زرعها على الجهاز ده وقت الزرع — أساس الشيل بعد كده */
+    if (demo) {
+      try {
+        [["customers", customers], ["suppliers", suppliers], ["products", products],
+         ["txs", txs], ["users", users], ["activity", activity]].forEach(function (p) {
+          const seed = SEED_ROWS[p[0]];
+          if (!Array.isArray(seed) || !Array.isArray(p[1])) return;
+          const sigs = new Set(seed.map(function (r) { return seedSignature(p[0], r); }));
+          const ids = p[1].filter(function (r) {
+            return r && r.id != null && !isSystemCashRow(r) && sigs.has(seedSignature(p[0], r));
+          }).map(function (r) { return Number(r.id); });
+          seedIdsRecord(p[0], ids);
+        });
+      } catch (e) { }
     }
     // 🛡 بناء 122: ذيل «أثبّت الفاضي على القرص» ما يقعّش الإقلاع. في متصفح بيرفض
     // لمس localStorage (وضع خاص قديم / iframe محجوب الكوكيز) كان بيطير Exception من
@@ -32223,7 +32296,7 @@ const pwEye = document.getElementById("btnShowPass");
     guardOrgSwitch();
     // 🛡 بناء 119: شركة جديدة = بيور — تشيل أي سطر تجريبي من الذاكرة والكاش قبل
     // ما السحابة تُسحب، فـ adoptCloud ما يلاقيش «سطور محلية زيادة» يرفعها للشركة.
-    purgeDemoForCloudSession();
+    /* 🧱 بناء 469: التنظيف اتنقل لبعد السحب (proceedOnline) عشان ids السحابة تكون معروفة قبل أي شيل */
     // 🛡 فحص الصلاحيات الأول: ما نحمّلش أي بيانات من السحابة قبل تأكيد حق الدخول
     stage("جاري التحميل: فحص الصلاحيات...");
     DATA.requestAccess().then((acc) => {
@@ -32245,6 +32318,7 @@ const pwEye = document.getElementById("btnShowPass");
           }
         })
         .then(() => {
+          try { purgeDemoForCloudSession(cloudIdMap()); } catch (e) { }
           const changed = adoptCloud();
         A.adopting = false;
         if (productsDirty.size || productsRemoved.size) productsQueuePush();
