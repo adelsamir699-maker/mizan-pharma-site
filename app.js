@@ -33456,10 +33456,10 @@ const pwEye = document.getElementById("btnShowPass");
   /* 🧩 بناء 424: الملف الكامل للنسخة المكتبية أكبر من حد جيت هب للملف الواحد، فبيتخزن جزئين
      على نفس الموقع، والزرار بيجيبهم ويجمعهم في المتصفح ويسلّم العميل ملف واحد جاهز. */
   const LIC_DL_NAME = LIC_PH ? "MizanPharma-1.0.7-win-x64.zip" : "Mizan-1.0.7-win-x64.zip";
-  const LIC_DL_PARTS = [
-    "https://adelsamir699-maker.github.io/" + LIC_DL_NAME + ".part0",
-    "https://adelsamir699-maker.github.io/" + LIC_DL_NAME + ".part1"
-  ];
+  /* STOP 2026-12-08: stopped 1.0.7 distribution - the package on the server has the import
+     defect (products end up empty on fresh devices). No download from the panel until the fixed
+     build ships. Undo: restore the two .part URLs after the fixed package is published. */
+  const LIC_DL_PARTS = [];
   function licDownloadDesktop(btn) {
     const old = btn ? btn.textContent : "";
     if (btn) { btn.disabled = true; btn.textContent = "… جاري تجهيز الملف"; }
