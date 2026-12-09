@@ -74,10 +74,6 @@
     });
   }
 
-  function wantsReinstall() {
-    try { return location.search.indexOf("reinstall=1") !== -1; } catch (e) { return false; }
-  }
-
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredPrompt = e;
@@ -89,26 +85,25 @@
   });
 
   function onPwaClick() {
+    /* ممنوع نفتح أي تاب أو نافذة جديدة: التثبيت يتم من نفس التاب بنافذة كروم،
+       ولو مش متاح بنعرض الإرشاد في نفس الصفحة. */
     if (deferredPrompt) {
       try {
         deferredPrompt.prompt();
         deferredPrompt.userChoice.then((choice) => {
           deferredPrompt = null;
           if (choice && choice.outcome === "accepted") {
-            showHint("✅ تم تثبيت نسخة المتصفح — افتحها من الأيقونة، والنسخة الأحدث تنزل تلقائيًا عند كل تشغيل.");
+            showHint("✅ تم تثبيت نسخة المتصفح — افتحها من أيقونة البرنامج، والنسخة الأحدث بتنزل تلقائيًا عند كل تشغيل.");
+          } else {
+            showHint("ما اتعملش تثبيت. لو عايز نسخة سطح المكتب بدل المتصفح: دوس «تنزيل ميزان فارما للويندوز» فوق.");
           }
         }).catch(() => { deferredPrompt = null; });
         return;
       } catch (e) { deferredPrompt = null; }
     }
-    if (isStandalone()) {
-      showHint("أنت فاتح البرنامج من أيقونة المتصفح نفسها — التثبيت بيتعمل من متصفح عادي. فتحنا لك الصفحة في نافذة جديدة.");
-      try { window.open(location.origin + location.pathname + "?reinstall=1", "_blank"); } catch (e) { /* تجاهل */ }
-      return;
-    }
     isInstalled().then((installed) => {
-      if (installed) {
-        showHint("نسخة المتصفح مثبّتة فعلًا في سجل المتصفح. لو مسحت الأيقونة: قائمة المتصفح (⋮) ← «تثبيت التطبيق».");
+      if (installed || isStandalone()) {
+        showHint("نسخة المتصفح مثبتة على الجهاز ده بالفعل — افتحها من أيقونة البرنامج على سطح المكتب. لو مسحت الأيقونة: افتح قائمة المتصفح (⋮) واختار «تثبيت التطبيق» وهيترجع بنفس بياناتك.");
       } else {
         showHint(platformHint());
       }
@@ -128,9 +123,6 @@
           console.warn("SW register failed:", e && e.message);
         });
       }
-    }
-    if (wantsReinstall() && !isStandalone()) {
-      showHint("دوس «تثبيت نسخة المتصفح» واختار «تثبيت» من النافذة اللي هتظهر.");
     }
   }
 

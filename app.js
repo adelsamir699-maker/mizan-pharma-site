@@ -906,8 +906,9 @@
             : '<p style="margin:0;max-width:440px;line-height:1.9">كل بياناتك اترفعت ✅. ممنوع تشغيل نسختين مع بعض عشان البيانات ما تتلخبطش. لو التاب التاني اتقفل، البرنامج هيفتح هنا لوحده خلال ثواني.</p>') +
           (crossDev
             ? '<button id="btnTabLogin" style="padding:10px 22px;font-size:16px;border-radius:10px;border:0;background:#c9a227;color:#10271d;cursor:pointer;font-weight:bold">🔄 دخول من هنا</button>'
-            : '<button id="btnTabGoto" style="padding:10px 22px;font-size:16px;border-radius:10px;border:0;background:#c9a227;color:#10271d;cursor:pointer;font-weight:bold">↩️ روح للتاب المفتوح</button>' +
-              '<button id="btnTabTake" style="padding:8px 18px;font-size:14px;border-radius:10px;border:1px solid #c9a227;background:transparent;color:#c9a227;cursor:pointer">اشتغل من هنا بدلًا</button>'));
+            : '<div style="font-size:15px;color:#cfe3d6;max-width:460px;line-height:1.8">لو مش فاتح البرنامج في أي تاب أو نافذة تانية، اضغط الزرار الأخضر وكمّل شغلك عادي — هيشتغل هنا فورًا.</div>' +
+              '<button id="btnTabTake" style="padding:14px 30px;font-size:18px;border-radius:12px;border:0;background:#2ecc71;color:#08301c;cursor:pointer;font-weight:800">✅ اشتغل من هنا دلوقتي</button>' +
+              '<button id="btnTabGoto" style="padding:8px 18px;font-size:13px;border-radius:10px;border:1px solid #c9a227;background:transparent;color:#c9a227;cursor:pointer">↩️ روح للتاب المفتوح</button>'));
         const relog = document.getElementById("btnTabLogin");
         if (relog) relog.addEventListener("click", function () {
           const out = (window.DATA && window.DATA.logout) ? window.DATA.logout() : Promise.resolve();
@@ -923,7 +924,7 @@
           // تجاوز صريح من المستخدم: التاب ده ياخد القيادة والتاب القديم يتحجب (وهو كمان بيفلّش قبل ما يتحجب)
           try { const bc = tabChannel(); if (bc) bc.postMessage("mizan-force-claim"); } catch (e) { }
           try { netLeaderBeat(); } catch (e) { }
-          setTimeout(function () { location.reload(); }, 400);
+          setTimeout(function () { location.reload(); }, 250);
         });
       } catch (e) { }
       startTabBlockWatch();
@@ -951,8 +952,8 @@
         bc.removeEventListener("message", onMsg);
         pingWaiting = false;
         if (!ponged) location.reload();
-      }, 1200);
-    }, 2000);
+      }, 700);
+    }, 1000);
     // التسليم السريع: التاب القائد قفل طبيعي ⇒ ريلود فوري
     const bc2 = tabChannel();
     if (bc2) bc2.addEventListener("message", function (ev) {
