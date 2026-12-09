@@ -31927,6 +31927,22 @@ id: nextVoucherId(),
     $("#denyScreen").hidden = true;
   }
 
+  /* 🧾 بناء 485: رسالة دخول عربية بدل نص المزوّد الإنجليزي.
+     العلة المقاسة: كلمة مرور غلط طلعت «خطأ في الدخول: Invalid login credentials» في شاشة عربية كاملة.
+     الحل: الحالة المعروفة برسالة عربية واضحة، وأي خطأ تاني بسطر عربي عام؛
+     والنص الأصلي يروح للكونسول للتشخيص بس. */
+  function authFailText(err) {
+    const raw = String((err && (err.message || err.details || err)) || "");
+    try { if (raw) console.warn("[login]", raw); } catch (e) { }
+    if (/invalid login credentials|invalid_grant|invalid password|user not found/i.test(raw)) {
+      return "اسم المستخدم أو كلمة المرور غير صحيحة.";
+    }
+    if (/network|failed to fetch|load failed|timeout|timed out|offline/i.test(raw)) {
+      return "تعذّر الاتصال بالسحابة — راجع الإنترنت وجرّب تاني.";
+    }
+    return "تعذّر تسجيل الدخول دلوقتي — جرّب تاني بعد لحظات.";
+  }
+
   function setAuthMsg(el, txt, kind) {
     el.textContent = txt;
     el.className = "login-msg " + (kind || "");
@@ -32046,7 +32062,7 @@ const pwEye = document.getElementById("btnShowPass");
           setAuthMsg(m, "هذا الحساب مفتوح على جهاز اخر الان — اقفل البرنامج على الجهاز التاني أو استنى دقيقتين وحاول تاني.", "err");
           return;
         }
-        setAuthMsg(m, "خطأ في الدخول: " + (err.message || err), "err");
+        setAuthMsg(m, authFailText(err), "err");
       });
     });
 
