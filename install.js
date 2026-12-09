@@ -8,7 +8,7 @@
   "use strict";
 
   var SETUP_NAME = "MizanPharma-Setup.exe";
-  var SETUP_URL = "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/download/v1.0.10/" + SETUP_NAME;
+  var SETUP_URL = "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/download/v1.0.11/" + SETUP_NAME;
 
   let deferredPrompt = null;
 
