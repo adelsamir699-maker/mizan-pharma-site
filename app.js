@@ -33525,11 +33525,11 @@ const pwEye = document.getElementById("btnShowPass");
   const LIC_PH = APP_TAG === "pharma";
   /* 🧩 بناء 424: الملف الكامل للنسخة المكتبية أكبر من حد جيت هب للملف الواحد، فبيتخزن جزئين
      على نفس الموقع، والزرار بيجيبهم ويجمعهم في المتصفح ويسلّم العميل ملف واحد جاهز. */
-  const LIC_DL_NAME = LIC_PH ? "MizanPharma-1.0.8-win-x64.zip" : "Mizan-1.0.8-win-x64.zip";
+  const LIC_DL_NAME = LIC_PH ? "MizanPharma-1.0.9-win-x64.zip" : "Mizan-1.0.9-win-x64.zip";
     /* 2026-12-09: النسخة المكتبية 1.0.8 جاهزة (إصلاح الاستيراد + رسائل الرفض الظاهرة + نص الاستنى ٥ دقايق).
      أصل واحد في إصدار جيت هب العام، والرابط بيتبني من نفس الاسم. */
   const LIC_DL_PARTS = [
-    "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/download/v1.0.8/" + LIC_DL_NAME
+    "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/download/v1.0.9/" + LIC_DL_NAME
   ];
   function licDownloadDesktop(btn) {
     const old = btn ? btn.textContent : "";
