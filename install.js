@@ -1,14 +1,11 @@
-/* install.js — شاشة الدخول: تنزيل برنامج الويندوز (مثبّت واحد) + تثبيت نسخة المتصفح (PWA).
+/* install.js — شاشة الدخول: تثبيت نسخة المتصفح (PWA) + تسجيل الـ service worker.
  *
- * الزرار الأساسي «تنزيل ميزان فارما للويندوز» بينزّل المثبّت MizanPharma-Setup.exe من إصدار جيت هب،
- * والمستخدم بيشغّله فيسطّب البرنامج بضغطة (اختصار + أيقونة + تسجيل إزالة).
- * الزرار الثانوي «تثبيت نسخة المتصفح» بيثبّت PWA من المتصفح (beforeinstallprompt) لو حد عايزها.
+ * 🧾 بناء 478: مثبّت الويندوز اتشال من شاشة الدخول بقرار المالك — البيع والترخيص من عنده،
+ * والمثبّت بيتبعت للعميل من لوحة المالك مع ملف الترخيص. اللي فاضل هنا: زرار «تثبيت نسخة المتصفح».
  */
 (function () {
   "use strict";
 
-  var SETUP_NAME = "MizanPharma-Setup.exe";
-  var SETUP_URL = "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/download/v1.0.12/" + SETUP_NAME;
 
   let deferredPrompt = null;
 
@@ -29,21 +26,6 @@
     h.hidden = false;
   }
 
-  /* ⬇️ تنزيل المثبّت: رابط مباشر (مش fetch) عشان الملف ينزل على القرص من غير ما يتحمّل في الذاكرة */
-  function downloadSetup() {
-    try {
-      const a = document.createElement("a");
-      a.href = SETUP_URL;
-      a.download = SETUP_NAME;
-      a.rel = "noopener";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      showHint("بدأ تنزيل المثبّت " + SETUP_NAME + " — لما يخلص اضغط عليه دبل كليك وكمّل التثبيت. لو المتصفح سأل عن الإذن اختار «احتفاظ / Keep».");
-    } catch (e) {
-      showHint("مقدرناش نبدأ التنزيل من هنا. افتح الرابط ده في كروم أو إيدج: " + SETUP_URL);
-    }
-  }
 
   function platformHint() {
     if (location.protocol === "file:") {
@@ -95,7 +77,7 @@
           if (choice && choice.outcome === "accepted") {
             showHint("✅ تم تثبيت نسخة المتصفح — افتحها من أيقونة البرنامج، والنسخة الأحدث بتنزل تلقائيًا عند كل تشغيل.");
           } else {
-            showHint("ما اتعملش تثبيت. لو عايز نسخة سطح المكتب بدل المتصفح: دوس «تنزيل ميزان فارما للويندوز» فوق.");
+            showHint("ما اتعملش تثبيت. جرّب تاني من قائمة المتصفح: «تثبيت التطبيق / Install app».");
           }
         }).catch(() => { deferredPrompt = null; });
         return;
@@ -111,8 +93,6 @@
   }
 
   function init() {
-    const main = el("btnInstallApp");
-    if (main) main.addEventListener("click", downloadSetup);
     const pwa = el("btnPwaInstall");
     if (pwa) pwa.addEventListener("click", onPwaClick);
 
