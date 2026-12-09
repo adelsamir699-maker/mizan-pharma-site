@@ -88,7 +88,7 @@
   function load () {
     if (CACHE) return JSON.parse(JSON.stringify(CACHE));
     try {
-      var d = JSON.parse(localStorage.getItem(storeKey()) || "null");
+      var d = JSON.parse(MZNS.get(storeKey()) || "null");
       if (!d || typeof d !== "object") return blank();
       d.products = d.products && typeof d.products === "object" ? d.products : {};
       d.dispenses = Array.isArray(d.dispenses) ? d.dispenses : [];
@@ -97,7 +97,7 @@
   }
   function save (d) {
     CACHE = JSON.parse(JSON.stringify(d || blank()));
-    try { localStorage.setItem(storeKey(), JSON.stringify(CACHE)); } catch (e) { fail("حفظ الكاش المحلي", e); }
+    try { MZNS.set(storeKey(), JSON.stringify(CACHE)); } catch (e) { fail("حفظ الكاش المحلي", e); }
   }
   function queueCloud (p, what) {
     if (!p || typeof p.catch !== "function") return;
@@ -150,7 +150,7 @@
       };
     });
     CACHE = d;
-    try { localStorage.setItem(storeKey(), JSON.stringify(CACHE)); } catch (e) { fail("حفظ كاش بعد التحميل السحابي", e); }
+    try { MZNS.set(storeKey(), JSON.stringify(CACHE)); } catch (e) { fail("حفظ كاش بعد التحميل السحابي", e); }
     hydrated = true;
     try { renderBatches(); renderDispenses(); renderReports(); renderRxStatus(); } catch (e) { fail("رسم شاشات الصيدلية بعد التحميل", e); }
   }

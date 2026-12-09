@@ -181,9 +181,9 @@
      بالسطر، وما بيتعادش تلقائيًا، وبيتعرض للمستخدم برسالة السيرفر نفسها. */
   var SYNC_REJECT_KEY = "mizan_sync_rejected_v1";
   function syncRejectLoad() {
-    try { var o = JSON.parse(localStorage.getItem(SYNC_REJECT_KEY) || "{}"); return (o && typeof o === "object") ? o : {}; } catch (e) { return {}; }
+    try { var o = JSON.parse(MZNS.get(SYNC_REJECT_KEY) || "{}"); return (o && typeof o === "object") ? o : {}; } catch (e) { return {}; }
   }
-  function syncRejectSave(o) { try { localStorage.setItem(SYNC_REJECT_KEY, JSON.stringify(o || {})); } catch (e) { } }
+  function syncRejectSave(o) { try { MZNS.set(SYNC_REJECT_KEY, JSON.stringify(o || {})); } catch (e) { } }
   function syncRejectK(table, id) { return String(table) + ":" + Number(id); }
   function syncRejectMark(table, id, msg) {
     if (!table || !(Number(id) > 0)) return;
@@ -271,7 +271,7 @@
   var PROBE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
   function probeCacheState() {
     try {
-      var c = JSON.parse(localStorage.getItem(PROBE_CACHE_KEY) || "null");
+      var c = JSON.parse(MZNS.get(PROBE_CACHE_KEY) || "null");
       if (!c || typeof c !== "object" || !c.flags || typeof c.flags !== "object") return { at: Date.now(), build: String(window.MIZAN_BUILD || ""), flags: {} };
       if (String(c.build || "") !== String(window.MIZAN_BUILD || "")) return { at: Date.now(), build: String(window.MIZAN_BUILD || ""), flags: {} };
       if (!c.at || (Date.now() - Number(c.at)) > PROBE_CACHE_TTL_MS) return { at: Date.now(), build: String(window.MIZAN_BUILD || ""), flags: {} };
@@ -286,7 +286,7 @@
     if (ok) c.flags[name] = true; else delete c.flags[name];
     c.at = Date.now();
     c.build = String(window.MIZAN_BUILD || "");
-    try { localStorage.setItem(PROBE_CACHE_KEY, JSON.stringify(c)); } catch (e) { }
+    try { MZNS.set(PROBE_CACHE_KEY, JSON.stringify(c)); } catch (e) { }
   }
 
   var HAS_PRODUCT_UNIT = false;

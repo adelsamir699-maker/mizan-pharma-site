@@ -285,13 +285,13 @@
     return UNIT_SEED_KEY + id;
   }
   function unitsSeedDone(orgId) {
-    try { return localStorage.getItem(unitSeedKey(orgId)) === "1"; } catch (e) { return false; }
+    try { return MZNS.get(unitSeedKey(orgId)) === "1"; } catch (e) { return false; }
   }
   function markUnitsSeeded(orgId) {
-    try { localStorage.setItem(unitSeedKey(orgId), "1"); } catch (e) { }
+    try { MZNS.set(unitSeedKey(orgId), "1"); } catch (e) { }
   }
   function clearUnitsSeeded(orgId) {
-    try { localStorage.removeItem(unitSeedKey(orgId)); } catch (e) { }
+    try { MZNS.remove(unitSeedKey(orgId)); } catch (e) { }
   }
   // تنظيف وتوحيد بلا حقن: أي وحدة حذفها المستخدم تفضل محذوفة في الواجهة والسحابة.
   function cleanUnitList(list) {
@@ -461,10 +461,10 @@
      قبل كده ممنوع يتشال محليًا بأي سبب. */
   const LS_SEED_IDS = "mizan_seed_ids_v1";
   function seedIdsAll() {
-    try { return JSON.parse(localStorage.getItem(LS_SEED_IDS) || "{}") || {}; } catch (e) { return {}; }
+    try { return JSON.parse(MZNS.get(LS_SEED_IDS) || "{}") || {}; } catch (e) { return {}; }
   }
   function seedIdsSave(all) {
-    try { localStorage.setItem(LS_SEED_IDS, JSON.stringify(all || {})); } catch (e) { }
+    try { MZNS.set(LS_SEED_IDS, JSON.stringify(all || {})); } catch (e) { }
   }
   function seedIdsRecord(table, ids) {
     if (!table || !Array.isArray(ids) || !ids.length) return;
@@ -480,7 +480,7 @@
   }
   /* استيراد سحابي اتعمل على الجهاز ده ⇒ المخزن كله جه من السحابة ⇒ مفيش بذرة تتشال */
   function cloudImportSealed() {
-    try { return !!localStorage.getItem("mizan_pc_cloud_imported_v1"); } catch (e) { return false; }
+    try { return !!MZNS.get("mizan_pc_cloud_imported_v1"); } catch (e) { return false; }
   }
   /* شيل صفوف البذرة المسجّلة بالـ id بس — والمحمي: الموجود على السحابة، واللي وصلها قبل كده، والكيانات المحمية. */
   function stripSeedRows(table, arr, cloudIds) {
@@ -541,7 +541,7 @@
     // (٣) نسخة localStorage قبل ما `wipeLocalTables` تشيلها
     try {
       const ls = outboxLsKey(name);
-      const rows = ls ? JSON.parse(localStorage.getItem(ls) || "[]") : [];
+      const rows = ls ? JSON.parse(MZNS.get(ls) || "[]") : [];
       seedIdsInRows(table, rows).forEach((id) => ids.add(id));
     } catch (e) { }
     return ids;
@@ -569,7 +569,7 @@
           if (i1 || r1) all[name] = entry; else delete all[name];
           if (i0 !== i1 || r0 !== r1 || (i0 === 0 && r0 === 0)) changed = true;
         });
-        if (changed) localStorage.setItem(ok, JSON.stringify(all));
+        if (changed) MZNS.set(ok, JSON.stringify(all));
       } catch (e) { }
     }
     const sk = typeof syncedKey === "function" ? syncedKey() : null;
@@ -585,7 +585,7 @@
           if (all[name].length !== before) changed = true;
           if (!all[name].length) delete all[name];
         });
-        if (changed) localStorage.setItem(sk, JSON.stringify(all));
+        if (changed) MZNS.set(sk, JSON.stringify(all));
       } catch (e) { }
     }
   }
@@ -625,7 +625,7 @@
         const arr = stripSeedRows(name, cur, (cloudIds && cloudIds[name]) || null);
         removed += Math.max(0, cur.length - arr.length);
         set[name](arr);
-        try { localStorage.setItem(keys[name], JSON.stringify(arr)); } catch (e) { }
+        try { MZNS.set(keys[name], JSON.stringify(arr)); } catch (e) { }
       });
       mirror();
     } finally { A.cleaning = false; }
@@ -633,21 +633,21 @@
   }
 
   // مين كتب الحالة المحلية في المتصفح ده؟ (null = مجهولة/تجريبية)
-  function localStateOrg() { try { return localStorage.getItem(LS_STATE_ORG); } catch (e) { return null; } }
-  function stampStateOrg(org) { try { localStorage.setItem(LS_STATE_ORG, org || ""); } catch (e) { } }
+  function localStateOrg() { try { return MZNS.get(LS_STATE_ORG); } catch (e) { return null; } }
+  function stampStateOrg(org) { try { MZNS.set(LS_STATE_ORG, org || ""); } catch (e) { } }
   /* 🛡 بناء 309: شركة جديدة = بيور، حتى لو اتعملت بنفس اسم شركة قديمة محذوفة.
      العلامة دي بتتكتب **بس** في «إضافة شركة جديدة» بمعرّف الشركة اللي السحابة رجّعته،
      وحارس العزل بيستهلكها أول دخول للشركة دي على المتصفح: يمسح كل كاش وطابور
      قديم ويختم الحالة بالمعرف الجديد قبل أي سحب/رفع. الاستعادة الصريحة لشركة
      موجودة ما بتكتبهاش، فبياناتها اللي طلبها المالك ما تتلمسش. */
   const LS_NEW_ORG_CLEAN = "mizan_new_org_clean_v1";
-  function markNewOrgClean(orgId) { try { localStorage.setItem(LS_NEW_ORG_CLEAN, String(orgId || "")); } catch (e) { } }
+  function markNewOrgClean(orgId) { try { MZNS.set(LS_NEW_ORG_CLEAN, String(orgId || "")); } catch (e) { } }
   function newOrgCleanPending(org) {
-    try { return !!org && localStorage.getItem(LS_NEW_ORG_CLEAN) === String(org); } catch (e) { return false; }
+    try { return !!org && MZNS.get(LS_NEW_ORG_CLEAN) === String(org); } catch (e) { return false; }
   }
   function clearNewOrgClean(org) {
     try {
-      if (!org || localStorage.getItem(LS_NEW_ORG_CLEAN) === String(org)) localStorage.removeItem(LS_NEW_ORG_CLEAN);
+      if (!org || MZNS.get(LS_NEW_ORG_CLEAN) === String(org)) MZNS.remove(LS_NEW_ORG_CLEAN);
     } catch (e) { }
   }
 
@@ -661,8 +661,8 @@
   function realCloudCompanyEvidence() {
     if (A.online) return true;
     if (localStateOrg()) return true;                                  // ختم ملكية الحالة (بناء 119)
-    try { if (localStorage.getItem(LS_SRC_ORG)) return true; } catch (e) { }
-    try { if (window.DATA && DATA.sesHas ? DATA.sesHas() : localStorage.getItem("mizan_session_v1")) return true; } catch (e) { } // جلسة محفوظة
+    try { if (MZNS.get(LS_SRC_ORG)) return true; } catch (e) { }
+    try { if (window.DATA && DATA.sesHas ? DATA.sesHas() : MZNS.get("mizan_session_v1")) return true; } catch (e) { } // جلسة محفوظة
     try { if (window.DATA && DATA.org && DATA.org()) return true; } catch (e) { }
     try { if (window.DATA && DATA.email && DATA.email()) return true; } catch (e) { }
     return false;
@@ -687,7 +687,7 @@
     sanitizeOrgQueues();  // 🛡 بناء 309: حالة بلا ختم = طابور قديم من حساب تاني — شيل بس أثر الـ seed
     A.cleaning = true;
     try {
-      LS_ALL_KEYS.forEach((k) => { try { localStorage.removeItem(k); } catch (e) { } });
+      LS_ALL_KEYS.forEach((k) => { try { MZNS.remove(k); } catch (e) { } });
       customers = []; txs = []; products = []; activity = []; sales = [];
       treasury = []; suppliers = []; supplierTxs = []; purchases = [];
       accounts = []; journalEntries = []; users = []; vouchers = [];
@@ -834,10 +834,10 @@
   let netLeaderTimer = null;
 
   function netLeaderRead() {
-    try { return JSON.parse(localStorage.getItem(LS_NET_LEADER) || "null"); } catch (e) { return null; }
+    try { return JSON.parse(MZNS.get(LS_NET_LEADER) || "null"); } catch (e) { return null; }
   }
   function netLeaderBeat() {
-    try { localStorage.setItem(LS_NET_LEADER, JSON.stringify({ id: NET_TAB_ID, at: Date.now() })); } catch (e) { }
+    try { MZNS.set(LS_NET_LEADER, JSON.stringify({ id: NET_TAB_ID, at: Date.now() })); } catch (e) { }
   }
   function netLeader() {
     const cur = netLeaderRead();
@@ -999,7 +999,7 @@
       else if (m === "mizan-force-claim") { enterTabBlockedMode(); }
     });
     window.addEventListener("pagehide", () => {
-      try { const c = netLeaderRead(); if (c && String(c.id) === NET_TAB_ID) localStorage.removeItem(LS_NET_LEADER); } catch (e) { }
+      try { const c = netLeaderRead(); if (c && String(c.id) === NET_TAB_ID) MZNS.remove(LS_NET_LEADER); } catch (e) { }
       try { const b = tabChannel(); if (b) b.postMessage("mizan-release"); } catch (e) { }
     });
     // اسم ثابت للنافذة عشان زرار «روح للتاب المفتوح» يفوكسها (window.open بالاسم — كروم/إيدج)
@@ -1996,17 +1996,17 @@
   }
   function stockMovesGet() {
     const k = stockMovesKey(); if (!k) return [];
-    try { const a = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+    try { const a = JSON.parse(MZNS.get(k) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; }
   }
   function stockMovesSave(a) {
     const k = stockMovesKey(); if (!k) return;
-    try { if (a.length) localStorage.setItem(k, JSON.stringify(a)); else localStorage.removeItem(k); } catch (e) { }
+    try { if (a.length) MZNS.set(k, JSON.stringify(a)); else MZNS.remove(k); } catch (e) { }
   }
   function stockMovesRemove(uids) {
     const dead = {}; (uids || []).forEach((u) => { dead[u] = 1; });
     stockMovesSave(stockMovesGet().filter((m) => !dead[m.uid]));
   }
-  function stockMovesDrop() { const k = stockMovesKey(); if (k) { try { localStorage.removeItem(k); } catch (e) { } } }
+  function stockMovesDrop() { const k = stockMovesKey(); if (k) { try { MZNS.remove(k); } catch (e) { } } }
   function stockMoveRecord(p, wh, kind, amt) {
     try {
       if (A.cleaning || !p || !(Number(p.id) > 0) || !wh || !stockMovesKey()) return;
@@ -2060,33 +2060,33 @@
     // لشركة سحابية حقيقية تبدأ الجداول من الأساس النظامي (فاضية عدا الكيانات المحمية).
     const demo = demoAllowedHere();
     try {
-      customers = JSON.parse(localStorage.getItem(LS_CUSTOMERS)) || (demo ? seedCustomers : systemOnlyRows(seedCustomers));
-      txs = JSON.parse(localStorage.getItem(LS_TXS)) || (demo ? seedTxs : []);
-      products = (JSON.parse(localStorage.getItem(LS_PRODUCTS)) || []).map(normalizeProduct);
-      activity = JSON.parse(localStorage.getItem(LS_ACTIVITY)) || (demo ? seedActivity : []);
-      sales = JSON.parse(localStorage.getItem(LS_SALES)) || [];
-      treasury = JSON.parse(localStorage.getItem(LS_TREASURY)) || seedTreasury;
-      suppliers = JSON.parse(localStorage.getItem(LS_SUPPLIERS)) || (demo ? seedSuppliers : systemOnlyRows(seedSuppliers));
-      supplierTxs = JSON.parse(localStorage.getItem(LS_SUP_TXS)) || seedSupplierTxs;
-      purchases = JSON.parse(localStorage.getItem(LS_PURCHASES)) || seedPurchases;
-      accounts = JSON.parse(localStorage.getItem(LS_ACCOUNTS)) || seedAccounts;
-      journalEntries = JSON.parse(localStorage.getItem(LS_JOURNAL)) || seedJournal;
-      users = JSON.parse(localStorage.getItem(LS_USERS)) || (demo ? seedUsers : []);
-      vouchers = JSON.parse(localStorage.getItem(LS_VOUCHERS)) || seedVouchers;
-      saleReturns = JSON.parse(localStorage.getItem(LS_SALE_RETURNS)) || [];
-      purchaseReturns = JSON.parse(localStorage.getItem(LS_PURCHASE_RETURNS)) || [];
+      customers = JSON.parse(MZNS.get(LS_CUSTOMERS)) || (demo ? seedCustomers : systemOnlyRows(seedCustomers));
+      txs = JSON.parse(MZNS.get(LS_TXS)) || (demo ? seedTxs : []);
+      products = (JSON.parse(MZNS.get(LS_PRODUCTS)) || []).map(normalizeProduct);
+      activity = JSON.parse(MZNS.get(LS_ACTIVITY)) || (demo ? seedActivity : []);
+      sales = JSON.parse(MZNS.get(LS_SALES)) || [];
+      treasury = JSON.parse(MZNS.get(LS_TREASURY)) || seedTreasury;
+      suppliers = JSON.parse(MZNS.get(LS_SUPPLIERS)) || (demo ? seedSuppliers : systemOnlyRows(seedSuppliers));
+      supplierTxs = JSON.parse(MZNS.get(LS_SUP_TXS)) || seedSupplierTxs;
+      purchases = JSON.parse(MZNS.get(LS_PURCHASES)) || seedPurchases;
+      accounts = JSON.parse(MZNS.get(LS_ACCOUNTS)) || seedAccounts;
+      journalEntries = JSON.parse(MZNS.get(LS_JOURNAL)) || seedJournal;
+      users = JSON.parse(MZNS.get(LS_USERS)) || (demo ? seedUsers : []);
+      vouchers = JSON.parse(MZNS.get(LS_VOUCHERS)) || seedVouchers;
+      saleReturns = JSON.parse(MZNS.get(LS_SALE_RETURNS)) || [];
+      purchaseReturns = JSON.parse(MZNS.get(LS_PURCHASE_RETURNS)) || [];
       // 🆕 مهمة 98: سجل الأصول الثابتة — شركة جديدة تبدأ بقائمة فاضية (مافيش بيانات تجريبية)
-      fixedAssets = JSON.parse(localStorage.getItem(LS_FIXED_ASSETS)) || [];
+      fixedAssets = JSON.parse(MZNS.get(LS_FIXED_ASSETS)) || [];
       // 🧮 بناء 145: ورق «الجرد بالباركود» — على الجهاز ده وبالشركة دي بس (مافيش زرع تجريبي)
       scSheets = scSheetsRead();
       scSheetCur = null;
-      settings = Object.assign({}, defaultSettings, JSON.parse(localStorage.getItem(LS_SETTINGS)) || {});
+      settings = Object.assign({}, defaultSettings, JSON.parse(MZNS.get(LS_SETTINGS)) || {});
       // 🆕 بناء 176: تحميل ورديات الكاشير
-      shifts = JSON.parse(localStorage.getItem(LS_SHIFTS)) || [];
+      shifts = JSON.parse(MZNS.get(LS_SHIFTS)) || [];
       // 🚚 بناء 178: تحميل رحلات سيارات المناديب
-      carTrips = JSON.parse(localStorage.getItem(LS_CAR_TRIPS)) || [];
+      carTrips = JSON.parse(MZNS.get(LS_CAR_TRIPS)) || [];
       // 🧾 بناء 190: تحميل الشيكات
-      checks = JSON.parse(localStorage.getItem(LS_CHECKS)) || [];
+      checks = JSON.parse(MZNS.get(LS_CHECKS)) || [];
       // 🧾 بناء 190: «إنستا باي» و«المحفظة» الافتراضيتان لأي شركة قديمة ناقصها (بيانات محلية)
       ensureDefaultTreasuries();
       TAX.enabled = settings.taxEnabled == null ? TAX.enabled : Boolean(settings.taxEnabled);
@@ -2148,26 +2148,26 @@
     // 🧱 بناء 240 (F4): مراقب «الرفع المعلق» — شريط عدّاد مقيس من الطوابير + آخر محاولة قبل الإغلاق
     try { startUpPendingWatch(); } catch (e) { }
     try {
-      if (!localStorage.getItem(LS_CUSTOMERS)) saveCustomers();
-      if (!localStorage.getItem(LS_TXS)) saveTxs();
-      if (!localStorage.getItem(LS_PRODUCTS)) saveProducts();
-      if (!localStorage.getItem(LS_ACTIVITY)) saveActivity();
-      if (!localStorage.getItem(LS_SALES)) saveSales();
-      if (!localStorage.getItem(LS_TREASURY)) saveTreasury();
-      if (!localStorage.getItem(LS_SUPPLIERS)) saveSuppliers();
-      if (!localStorage.getItem(LS_SUP_TXS)) saveSupplierTxs();
-      if (!localStorage.getItem(LS_PURCHASES)) savePurchases();
-      if (!localStorage.getItem(LS_ACCOUNTS)) saveAccounts();
-      if (!localStorage.getItem(LS_JOURNAL)) persistJournal();
-      if (!localStorage.getItem(LS_USERS)) saveUsers();
-      if (!localStorage.getItem(LS_VOUCHERS)) saveVouchers();
-      if (!localStorage.getItem(LS_SALE_RETURNS)) saveSaleReturns();
-      if (!localStorage.getItem(LS_PURCHASE_RETURNS)) savePurchaseReturns();
-      if (!localStorage.getItem(LS_FIXED_ASSETS)) saveFixedAssets();
-      if (!localStorage.getItem(LS_SHIFTS)) saveShifts();
-      if (!localStorage.getItem(LS_CAR_TRIPS)) saveCarTrips();
-      if (!localStorage.getItem(LS_CHECKS)) saveChecks();
-      if (!localStorage.getItem(LS_SETTINGS)) saveSettings();
+      if (!MZNS.get(LS_CUSTOMERS)) saveCustomers();
+      if (!MZNS.get(LS_TXS)) saveTxs();
+      if (!MZNS.get(LS_PRODUCTS)) saveProducts();
+      if (!MZNS.get(LS_ACTIVITY)) saveActivity();
+      if (!MZNS.get(LS_SALES)) saveSales();
+      if (!MZNS.get(LS_TREASURY)) saveTreasury();
+      if (!MZNS.get(LS_SUPPLIERS)) saveSuppliers();
+      if (!MZNS.get(LS_SUP_TXS)) saveSupplierTxs();
+      if (!MZNS.get(LS_PURCHASES)) savePurchases();
+      if (!MZNS.get(LS_ACCOUNTS)) saveAccounts();
+      if (!MZNS.get(LS_JOURNAL)) persistJournal();
+      if (!MZNS.get(LS_USERS)) saveUsers();
+      if (!MZNS.get(LS_VOUCHERS)) saveVouchers();
+      if (!MZNS.get(LS_SALE_RETURNS)) saveSaleReturns();
+      if (!MZNS.get(LS_PURCHASE_RETURNS)) savePurchaseReturns();
+      if (!MZNS.get(LS_FIXED_ASSETS)) saveFixedAssets();
+      if (!MZNS.get(LS_SHIFTS)) saveShifts();
+      if (!MZNS.get(LS_CAR_TRIPS)) saveCarTrips();
+      if (!MZNS.get(LS_CHECKS)) saveChecks();
+      if (!MZNS.get(LS_SETTINGS)) saveSettings();
     } catch (e) {
       console.warn("mizan: المتصفح رفض تثبيت الحالة على القرص — البرنامج شغال في الذاكرة", e && e.message);
     }
@@ -2412,7 +2412,7 @@
   }
 
   function saveProducts() {
-    localStorage.setItem(LS_PRODUCTS, JSON.stringify(products));
+    MZNS.set(LS_PRODUCTS, JSON.stringify(products));
     try { mirror(); } catch (e) { }
     productsTrackChanges();
     productsQueuePush();
@@ -2642,7 +2642,7 @@
   }
 
   function saveSales() {
-    localStorage.setItem(LS_SALES, JSON.stringify(sales));
+    MZNS.set(LS_SALES, JSON.stringify(sales));
     try { mirror(); } catch (e) { }
     salesTrackChanges();
     const sync = salesQueuePush();
@@ -2651,7 +2651,7 @@
   }
 
   function saveTreasury() {
-    localStorage.setItem(LS_TREASURY, JSON.stringify(treasury));
+    MZNS.set(LS_TREASURY, JSON.stringify(treasury));
     try { mirror(); } catch (e) { }
     treasuryPusher.trackChanges();
     const sync = treasuryPusher.queue();
@@ -2663,7 +2663,7 @@
   /* ================== 🆕 مهمة 98: حفظ سجل الأصول الثابتة ================== */
   // نفس مسار بقية الجداول: محلي أولًا (ما يضيعش)، ثم رفع للسحابة لو متصل، ثم لقطة الديسك.
   function saveFixedAssets() {
-    localStorage.setItem(LS_FIXED_ASSETS, JSON.stringify(fixedAssets));
+    MZNS.set(LS_FIXED_ASSETS, JSON.stringify(fixedAssets));
     // 🧱 بناء 240: إعادة رفع عند الفشل بدل pushTable المطفي بصمت
     // (لو جدول fixed_assets لسه مش على السحابة، syncOne بيرجع null والصفوف تفضل متسخة — بلا طنين).
     fixedAssetsPusher.trackChanges();
@@ -2672,7 +2672,7 @@
   }
 
   function saveSuppliers() {
-    localStorage.setItem(LS_SUPPLIERS, JSON.stringify(suppliers));
+    MZNS.set(LS_SUPPLIERS, JSON.stringify(suppliers));
     try { mirror(); } catch (e) { }
     // 🧱 بناء 240: نفس النمط — المتسخ يفضل مطلوب لحد النجاح
     suppliersPusher.trackChanges();
@@ -2681,7 +2681,7 @@
   }
 
   function saveSupplierTxs() {
-    localStorage.setItem(LS_SUP_TXS, JSON.stringify(supplierTxs));
+    MZNS.set(LS_SUP_TXS, JSON.stringify(supplierTxs));
     try { mirror(); } catch (e) { }   // 🧱 بناء 245: الرفع بياخد القائمة من MIZAN_STATE — من غيرها كان ممكن يرفع نسخة قديمة
     supplierTxPusher.trackChanges();
     const sync = supplierTxPusher.queue();
@@ -2690,7 +2690,7 @@
   }
 
   function savePurchases() {
-    localStorage.setItem(LS_PURCHASES, JSON.stringify(purchases));
+    MZNS.set(LS_PURCHASES, JSON.stringify(purchases));
     try { mirror(); } catch (e) { }   // 🧱 بناء 245
     purchasePusher.trackChanges();
     const sync = purchasePusher.queue();
@@ -2700,7 +2700,7 @@
 
   // المرتجعات (بناء 108) — نفس مسار الحفظ: محلي أولًا ثم رفع للسحابة ثم لقطة الديسك
   function saveSaleReturns() {
-    localStorage.setItem(LS_SALE_RETURNS, JSON.stringify(saleReturns));
+    MZNS.set(LS_SALE_RETURNS, JSON.stringify(saleReturns));
     try { mirror(); } catch (e) { }   // 🧱 بناء 245
     saleReturnPusher.trackChanges();
     const sync = saleReturnPusher.queue();
@@ -2709,7 +2709,7 @@
   }
 
   function savePurchaseReturns() {
-    localStorage.setItem(LS_PURCHASE_RETURNS, JSON.stringify(purchaseReturns));
+    MZNS.set(LS_PURCHASE_RETURNS, JSON.stringify(purchaseReturns));
     try { mirror(); } catch (e) { }   // 🧱 بناء 245
     purchaseReturnPusher.trackChanges();
     const sync = purchaseReturnPusher.queue();
@@ -2718,7 +2718,7 @@
   }
 
   function saveAccounts() {
-    localStorage.setItem(LS_ACCOUNTS, JSON.stringify(accounts));
+    MZNS.set(LS_ACCOUNTS, JSON.stringify(accounts));
     try { mirror(); } catch (e) { }
     accountsTrackChanges();
     const sync = accountsQueuePush();
@@ -2730,7 +2730,7 @@
     // 🧱 بناء 186: نرفّع «أرضية» القيود لأعلى رقم مستخدم فعلًا + نثبّتها على القرص
     journalEntries.forEach((j) => { const n = Number(j && j.id) || 0; if (n > JRN_ID_FLOOR) JRN_ID_FLOOR = n; });
     idFloorsSave();
-    localStorage.setItem(LS_JOURNAL, JSON.stringify(journalEntries));
+    MZNS.set(LS_JOURNAL, JSON.stringify(journalEntries));
     // 🆕 بناء 313: كاش الرصيد الجاري يتعاد من الافتتاحي الثابت + القيود بعد كل ترحيل.
     try { recomputeAccountBalances(); saveAccounts(); } catch (e) { }
     journalTrackChanges();
@@ -2795,12 +2795,12 @@
   function outboxAll() {
     const k = outboxKey();
     if (!k) return null;
-    try { return JSON.parse(localStorage.getItem(k) || "{}") || {}; } catch (e) { return null; }
+    try { return JSON.parse(MZNS.get(k) || "{}") || {}; } catch (e) { return null; }
   }
   function outboxDrop() {
     try { stockMovesDrop(); } catch (e) { }
     const k = outboxKey(); if (!k) return;
-    try { localStorage.removeItem(k); } catch (e) { }
+    try { MZNS.remove(k); } catch (e) { }
   }
   /* 🧱 بناء 243: الطابور الدائم بقى بيحمل **جسم الصف** مش رقمه بس.
      العلة المقاسة: لحظة الدخول/تبديل الشركة `wipeLocalTables` بتفضّي المصفوفات،
@@ -2869,7 +2869,7 @@
     if (list.some(function (x) { return x && Number(x.id) === id; })) return false;
     list.push(row);
     const ls = outboxLsKey(name);
-    if (ls) { try { localStorage.setItem(ls, JSON.stringify(list)); } catch (e) { } }
+    if (ls) { try { MZNS.set(ls, JSON.stringify(list)); } catch (e) { } }
     return true;
   }
   function outboxSave(name, dirty, removed) {
@@ -2892,7 +2892,7 @@
       } else {
         delete all[name];
       }
-      localStorage.setItem(k, JSON.stringify(all));
+      MZNS.set(k, JSON.stringify(all));
     } catch (e) { }
   }
   /* يرجّع «كام صف كان معلّقًا على القرص ورجع للطابور» — وده اللي بيرجع فواتير الموبايل
@@ -2967,11 +2967,11 @@
   }
   function syncedAll() {
     const k = syncedKey(); if (!k) return null;
-    try { return JSON.parse(localStorage.getItem(k) || "{}") || {}; } catch (e) { return null; }
+    try { return JSON.parse(MZNS.get(k) || "{}") || {}; } catch (e) { return null; }
   }
   function syncedSave(all) {
     const k = syncedKey(); if (!k || !all) return;
-    try { localStorage.setItem(k, JSON.stringify(all)); } catch (e) { }
+    try { MZNS.set(k, JSON.stringify(all)); } catch (e) { }
   }
   function syncedHas(name, id) {
     const n = Number(id); if (!(n > 0)) return false;
@@ -3009,7 +3009,7 @@
     }
     if (!n) return 0;
     const ls = outboxLsKey(name);
-    if (ls) { try { localStorage.setItem(ls, JSON.stringify(list)); } catch (e) { } }
+    if (ls) { try { MZNS.set(ls, JSON.stringify(list)); } catch (e) { } }
     return n;
   }
 
@@ -3452,7 +3452,7 @@
        الأوتبوكس (فشل الشبكة ممكن يفضّي dirty قبل ما الصف يوصل فعلًا). */
     try {
       const org = (window.DATA && DATA.orgId) ? (DATA.orgId() || "") : "";
-      const ob = org ? JSON.parse(localStorage.getItem("mizan_outbox_v1:" + org) || "{}") : {};
+      const ob = org ? JSON.parse(MZNS.get("mizan_outbox_v1:" + org) || "{}") : {};
       Object.keys(ob).forEach(function (t) {
         const e = ob[t] || {};
         n += (Array.isArray(e.i) ? e.i.length : 0) + (Array.isArray(e.r) ? e.r.length : 0);
@@ -3850,14 +3850,14 @@
   }
 
   function saveUsers() {
-    localStorage.setItem(LS_USERS, JSON.stringify(users));
+    MZNS.set(LS_USERS, JSON.stringify(users));
   }
 
   function saveVouchers() {
     // 🧱 بناء 186: نرفّع «أرضية» السندات لأعلى رقم مستخدم فعلًا (كل مسارات الإنشاء بتعدّي من هنا)
     vouchers.forEach((v) => { const n = Number(v && v.id) || 0; if (n > VOU_ID_FLOOR) VOU_ID_FLOOR = n; });
     idFloorsSave();
-    localStorage.setItem(LS_VOUCHERS, JSON.stringify(vouchers));
+    MZNS.set(LS_VOUCHERS, JSON.stringify(vouchers));
     voucherPusher.trackChanges();
     const sync = voucherPusher.queue();
     syncToLocalDisk();
@@ -3876,13 +3876,13 @@
     } catch (e) { }
   }
 function saveSettings() {
-    localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
+    MZNS.set(LS_SETTINGS, JSON.stringify(settings));
   }
 
   // 🆕 بناء 176: حفظ ورديات الكاشير — محلي أولًا ثم رفع سحابي ثم لقطة الديسك
   // 🧱 بناء 240: رفعة بالصفوف المتسخة مع إعادة عند الفشل (كانت pushTable بلا إعادة).
   function saveShifts() {
-    localStorage.setItem(LS_SHIFTS, JSON.stringify(shifts));
+    MZNS.set(LS_SHIFTS, JSON.stringify(shifts));
     shiftPusher.trackChanges();
     shiftPusher.queue();
     syncToLocalDisk();
@@ -3891,7 +3891,7 @@ function saveSettings() {
   // 🚚 بناء 178: حفظ رحلات سيارات المناديب — محلي أولًا ثم رفع سحابي ثم لقطة الديسك
   // 🧱 بناء 240: نفس النمط — الصف الفاشل يفضل متسخ لحد ما الرفعة تنجح.
   function saveCarTrips() {
-    localStorage.setItem(LS_CAR_TRIPS, JSON.stringify(carTrips));
+    MZNS.set(LS_CAR_TRIPS, JSON.stringify(carTrips));
     tripPusher.trackChanges();
     tripPusher.queue();
     syncToLocalDisk();
@@ -3901,7 +3901,7 @@ function saveSettings() {
   // 🧱 بناء 240: جذر بلاغ الموبايل — الشيك كان بيوصل لـ pushTable وفيه الرفعة بتطيح بصمت.
   // من هنا أي شيك متغير أو جديد بيظل مطلوبًا في الطابور لحد ما السحابة تقبله.
   function saveChecks() {
-    localStorage.setItem(LS_CHECKS, JSON.stringify(checks));
+    MZNS.set(LS_CHECKS, JSON.stringify(checks));
     checksPusher.trackChanges();
     checksPusher.queue();
     syncToLocalDisk();
@@ -4016,14 +4016,14 @@ function saveSettings() {
           [LS_TXS, txs], [LS_SUP_TXS, supplierTxs], [LS_VOUCHERS, vouchers],
           [LS_CHECKS, checks], [LS_SHIFTS, shifts], [LS_CAR_TRIPS, carTrips],
           [LS_JOURNAL, journalEntries]].forEach(([k, v]) => {
-          try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { }
+          try { MZNS.set(k, JSON.stringify(v)); } catch (e) { }
         });
       } else saveTreasury();
     } catch (e) { }
   }
 
   function saveActivity() {
-    localStorage.setItem(LS_ACTIVITY, JSON.stringify(activity));
+    MZNS.set(LS_ACTIVITY, JSON.stringify(activity));
   }
 
   /* 🛡 L3 — تسجيل النشاط على دفعات: طابور محلي بيتفلّش كل ٥ دقايق أو عند ٢٠ إجراء أو عند القفل،
@@ -4098,7 +4098,7 @@ function saveSettings() {
   }
 
   function saveCustomers() {
-    localStorage.setItem(LS_CUSTOMERS, JSON.stringify(customers));
+    MZNS.set(LS_CUSTOMERS, JSON.stringify(customers));
     try { mirror(); } catch (e) { }   // 🧱 بناء 245
     // 🧱 بناء 240: نفس نمط 235 — العميل الجديد اللي الرفعة وقعت بيظل في الطابور
     customersPusher.trackChanges();
@@ -4107,7 +4107,7 @@ function saveSettings() {
   }
 
   function saveTxs() {
-    localStorage.setItem(LS_TXS, JSON.stringify(txs));
+    MZNS.set(LS_TXS, JSON.stringify(txs));
     try { mirror(); } catch (e) { }   // 🧱 بناء 245: حركة العميل/التحصيل ترفع من الحالة الحيّة
     customerTxPusher.trackChanges();
     const sync = customerTxPusher.queue();
@@ -6529,7 +6529,7 @@ function saveSettings() {
     return waNormPhone(c.phone) || waNormPhone(c.secondaryPhone) || waNormPhone(c.walletPhone) || "";
   }
   function waTplGet() {
-    try { const v = localStorage.getItem(WA_TPL_KEY); if (v && v.trim()) return v; } catch (e) { }
+    try { const v = MZNS.get(WA_TPL_KEY); if (v && v.trim()) return v; } catch (e) { }
     return WA_TPL_DEFAULT;
   }
   function waFill(tpl, c) {
@@ -6609,7 +6609,7 @@ function saveSettings() {
     ov.querySelector("#waTplSave").addEventListener("click", () => {
       const v = ta.value.trim();
       if (!v) { toast("النص فاضي", "warning"); return; }
-      try { localStorage.setItem(WA_TPL_KEY, v); } catch (e) { }
+      try { MZNS.set(WA_TPL_KEY, v); } catch (e) { }
       if (waCanSaveOrgTpl() && A && A.online && window.DATA && DATA.saveClientSett) {
         DATA.saveClientSett({ org: { settings: { waTpl: v } } }).then(() => toast("اتحفظ القالب للشركة كلها 💾", "ok")).catch(() => toast("اتحفظ على الجهاز ده بس (السحابة مش متاحة)", "warning"));
       } else toast("اتحفظ القالب على الجهاز ده 💾", "ok");
@@ -6619,7 +6619,7 @@ function saveSettings() {
       if (A && A.online && window.DATA && DATA.clientSett) {
         DATA.clientSett().then((p) => {
           const st = p && p.org && p.org.settings;
-          let hasLocal = false; try { hasLocal = !!localStorage.getItem(WA_TPL_KEY); } catch (e) { }
+          let hasLocal = false; try { hasLocal = !!MZNS.get(WA_TPL_KEY); } catch (e) { }
           if (st && st.waTpl && !hasLocal && ta.isConnected && ta.value === WA_TPL_DEFAULT) ta.value = String(st.waTpl);
         }).catch(() => { });
       }
@@ -10593,7 +10593,7 @@ function saveSettings() {
   function scSheetsRead() {
     scLoadedKey = scOrgKey();
     try {
-      const raw = JSON.parse(localStorage.getItem(scLoadedKey));
+      const raw = JSON.parse(MZNS.get(scLoadedKey));
       if (!Array.isArray(raw)) return [];
       // ورقة بلا `lines` مصفوفة = كتابة قديمة/تالفة ⇒ تتجاهلها أحسن من شاشة فاضية أو زعلة
       return raw.filter((s) => s && typeof s === "object" && Array.isArray(s.lines));
@@ -10603,7 +10603,7 @@ function saveSettings() {
   function scSheetsWrite() {
     try {
       scLoadedKey = scOrgKey();
-      localStorage.setItem(scLoadedKey, JSON.stringify(scSheets));
+      MZNS.set(scLoadedKey, JSON.stringify(scSheets));
     } catch (e) {
       toast("المتصفح رفض يحفظ الورقة على الجهاز — العدّاد شغال في الذاكرة، بس الورقة ما بتفضلش بعد قفل الصفحة.", "warning");
     }
@@ -11477,12 +11477,12 @@ function saveSettings() {
     uname = String(uname || "").trim().toLowerCase();
     if (!uname) return "001";
     let map = {};
-    try { map = JSON.parse(localStorage.getItem("mizan_userNo") || "{}") || {}; } catch (e) { }
+    try { map = JSON.parse(MZNS.get("mizan_userNo") || "{}") || {}; } catch (e) { }
     if (!(map[uname] > 0)) {
       const used = Object.keys(map).map((k) => Number(map[k])).filter((n) => n > 0);
       let n = 1; while (used.indexOf(n) >= 0 && n < 999) n++;
       map[uname] = n;
-      try { localStorage.setItem("mizan_userNo", JSON.stringify(map)); } catch (e) { }
+      try { MZNS.set("mizan_userNo", JSON.stringify(map)); } catch (e) { }
     }
     return ("000" + Number(map[uname])).slice(-3);
   }
@@ -11494,10 +11494,10 @@ function saveSettings() {
     const CH = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     let basis = "";
     try { const DE = window.DATA || {}; basis = (DE.deviceId && DE.deviceId()) || ""; } catch (e) { }
-    if (!basis) { try { basis = localStorage.getItem("mizan_devStamp") || ""; } catch (e) { } }
+    if (!basis) { try { basis = MZNS.get("mizan_devStamp") || ""; } catch (e) { } }
     if (!basis) {
       basis = "S" + Math.random().toString(36).slice(2) + Date.now().toString(36);
-      try { localStorage.setItem("mizan_devStamp", basis); } catch (e) { }
+      try { MZNS.set("mizan_devStamp", basis); } catch (e) { }
     }
     let h = 5381;
     for (let i = 0; i < basis.length; i++) { h = (((h << 5) + h) + basis.charCodeAt(i)) >>> 0; }
@@ -15553,7 +15553,7 @@ function saveSettings() {
         /* 🧱 بناء 256 (#3): كل صف رجع من السحابة = «وصل» (سواء اترفع من الجهاز ده أو من غيره). */
         syncedAdd(t.name, cloud.map(function (c) { return c && c.id; }).filter(function (x) { return x != null; }));
         touched[t.name] = true;
-        try { localStorage.setItem(t.ls, JSON.stringify(m.merged)); } catch (e) { }
+        try { MZNS.set(t.ls, JSON.stringify(m.merged)); } catch (e) { }
         const p = PULL_PUSHERS[t.name];
         if (p && typeof p.rebase === "function") { try { p.rebase(); } catch (e) { } }
         /* 🧱 بناء 247: العائلات القديمة (الأصناف) مالهاش pusher جوه `PULL_PUSHERS` ⇒
@@ -19388,12 +19388,12 @@ id: nextVoucherId(),
       const org = vanRepCacheOrg();
       const me = vanIdNorm(activityUser());
       if (!org || !me) return;
-      localStorage.setItem(LS_VAN_REP, JSON.stringify({ org: org, user: me, cars: (names || []).slice() }));
+      MZNS.set(LS_VAN_REP, JSON.stringify({ org: org, user: me, cars: (names || []).slice() }));
     } catch (e) { }
   }
   function vanRepCacheRead() {
     try {
-      const raw = localStorage.getItem(LS_VAN_REP);
+      const raw = MZNS.get(LS_VAN_REP);
       if (!raw) return [];
       const o = JSON.parse(raw);
       if (!o || !Array.isArray(o.cars) || !o.cars.length) return [];
@@ -22059,7 +22059,7 @@ id: nextVoucherId(),
         const sets = pullKeepSets(one.t.name);
         const m = mergePulled(one.rows, one.t.get() || [], sets, one.t.fix);
         one.t.set(m.merged);
-        try { localStorage.setItem(one.t.ls, JSON.stringify(m.merged)); } catch (e) {}
+        try { MZNS.set(one.t.ls, JSON.stringify(m.merged)); } catch (e) {}
         try { syncedAdd(one.t.name, one.rows.map((c) => c && c.id).filter((x) => x != null)); } catch (e) {}
       });
       try { mirror(); } catch (e) {}
@@ -24363,7 +24363,7 @@ id: nextVoucherId(),
     if (!org) return null;
     if (NB_CFG_ORG !== org) {
       NB_CFG_ORG = org; NB_CFG_MEM = null;
-      try { const all = JSON.parse(localStorage.getItem(LS_NB) || "{}") || {}; NB_CFG_MEM = all[org] || null; } catch (e) { }
+      try { const all = JSON.parse(MZNS.get(LS_NB) || "{}") || {}; NB_CFG_MEM = all[org] || null; } catch (e) { }
     }
     return NB_CFG_MEM;
   }
@@ -24372,15 +24372,15 @@ id: nextVoucherId(),
 
   function nbInstallId() {
     let v = "";
-    try { v = localStorage.getItem("mizan_install_v1") || ""; } catch (e) { }
+    try { v = MZNS.get("mizan_install_v1") || ""; } catch (e) { }
     if (!v) {
       v = "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-      try { localStorage.setItem("mizan_install_v1", v); } catch (e) { }
+      try { MZNS.set("mizan_install_v1", v); } catch (e) { }
     }
     return v;
   }
   function nbClaimKey() { return "mizan_nbclaim_v1:" + String(nbOrgId() || ""); }
-  function nbClaimCache() { try { return JSON.parse(localStorage.getItem(nbClaimKey()) || "null"); } catch (e) { return null; } }
+  function nbClaimCache() { try { return JSON.parse(MZNS.get(nbClaimKey()) || "null"); } catch (e) { return null; } }
   function nbClaimOk() {
     try {
       const c = nbClaimCache();
@@ -24400,7 +24400,7 @@ id: nextVoucherId(),
         const d = (r && r.data) || null;
         const ok = !!(d && d.ok === true);
         const rec = { code: code, ok: ok, at: now, error: (d && d.error) || (r && r.error && r.error.message) || "" };
-        try { localStorage.setItem(nbClaimKey(), JSON.stringify(rec)); } catch (e) { }
+        try { MZNS.set(nbClaimKey(), JSON.stringify(rec)); } catch (e) { }
         if (!ok && rec.error === "held_by_other") {
           try { toast("⚠️ نطاق الأرقام " + code + " شغّال على جهاز تاني دلوقتي — البيع أونلاين شغال عادي، لكن الأوفلاين مقفول على الجهاز ده. اقفل البرنامج على الجهاز التاني، أو اطلب من صاحب الشركة يحدد للجهاز نطاق تاني.", "warning"); } catch (e) { }
         }
@@ -24557,9 +24557,9 @@ id: nextVoucherId(),
     NB_LOADED[org] = true;
     if (persist !== false) {
       try {
-        const all = JSON.parse(localStorage.getItem(LS_NB) || "{}") || {};
+        const all = JSON.parse(MZNS.get(LS_NB) || "{}") || {};
         if (NB_CFG_MEM) all[org] = NB_CFG_MEM; else delete all[org];
-        localStorage.setItem(LS_NB, JSON.stringify(all));
+        MZNS.set(LS_NB, JSON.stringify(all));
       } catch (e) { }
     }
   }
@@ -24594,13 +24594,13 @@ id: nextVoucherId(),
       if (!id || !org) return;
       const user = nbUserKey();
       const lsk = "mizan_nbreg:" + org + ":" + id;
-      let last = {}; try { last = JSON.parse(localStorage.getItem(lsk) || "{}") || {}; } catch (e) { }
+      let last = {}; try { last = JSON.parse(MZNS.get(lsk) || "{}") || {}; } catch (e) { }
       const now = Date.now();
       if (!force && last.u === user && now - (last.t || 0) < 86400000) return;
       const o = {};
       o[nbDevSettKey(id)] = { id: id, stamp: invDevStamp(), user: user, ua: nbUA(), seen: new Date().toISOString() };
       Promise.resolve(DATA.saveClientSett({ org: { settings: o } })).then(function () {
-        try { localStorage.setItem(lsk, JSON.stringify({ u: user, t: now })); } catch (e) { }
+        try { MZNS.set(lsk, JSON.stringify({ u: user, t: now })); } catch (e) { }
       }).catch(function () { });
     } catch (e) { }
   }
@@ -24659,8 +24659,8 @@ id: nextVoucherId(),
       if (used < NB_BLOCK * 0.8) return;
       const code = nbMyCode() || 999;
       const key = "mizan_nbwarn:" + code + ":" + new Date().toISOString().slice(0, 10);
-      if (localStorage.getItem(key)) return;
-      localStorage.setItem(key, "1");
+      if (MZNS.get(key)) return;
+      MZNS.set(key, "1");
       toast("⚠️ نطاق أرقام الجهاز ده استُخدم " + Math.round(used * 100 / NB_BLOCK) + "% — اطلب من صاحب الشركة يوسّعه قبل ما يخلص.", "warning");
     } catch (e) { }
   }
@@ -24849,11 +24849,11 @@ id: nextVoucherId(),
   function idFloorsRaw() {
     try {
       const org = idFloorsOrg();
-      if (!org) return localStorage.getItem(LS_ID_FLOORS);
-      const mine = localStorage.getItem(LS_ID_FLOORS + ":" + org);
+      if (!org) return MZNS.get(LS_ID_FLOORS);
+      const mine = MZNS.get(LS_ID_FLOORS + ":" + org);
       if (mine !== null) return mine;
       const st = localStateOrg();
-      return (st && String(st) === org) ? localStorage.getItem(LS_ID_FLOORS) : null;
+      return (st && String(st) === org) ? MZNS.get(LS_ID_FLOORS) : null;
     } catch (e) { return null; }
   }
   function idFloorsLoad() {
@@ -24870,7 +24870,7 @@ id: nextVoucherId(),
     __jrnLastId = Math.max(__jrnLastId, JRN_ID_FLOOR);
   }
   function idFloorsSave() {
-    try { localStorage.setItem(idFloorsKey(), JSON.stringify({ vouchers: VOU_ID_FLOOR, journal: JRN_ID_FLOOR, txs: TX_ID_FLOOR, supplierTxs: STX_ID_FLOOR, others: X_ID_FLOOR, blk: NB_BLK_FLOORS })); } catch (e) { }
+    try { MZNS.set(idFloorsKey(), JSON.stringify({ vouchers: VOU_ID_FLOOR, journal: JRN_ID_FLOOR, txs: TX_ID_FLOOR, supplierTxs: STX_ID_FLOOR, others: X_ID_FLOOR, blk: NB_BLK_FLOORS })); } catch (e) { }
     idFloorsPush();
   }
   // 🧾 بناء 201 (بند #13/٣): الأرضيات تتزامن بين الأجهزة عبر organizations.settings.idFloors
@@ -24878,7 +24878,7 @@ id: nextVoucherId(),
   let idFloorsPushTimer = null;
   function idFloorsObj() { return { vouchers: VOU_ID_FLOOR, journal: JRN_ID_FLOOR, txs: TX_ID_FLOOR, supplierTxs: STX_ID_FLOOR, others: X_ID_FLOOR, blk: NB_BLK_FLOORS }; }
   function idFloorsPersist() {
-    try { localStorage.setItem(idFloorsKey(), JSON.stringify(idFloorsObj())); } catch (e) { }
+    try { MZNS.set(idFloorsKey(), JSON.stringify(idFloorsObj())); } catch (e) { }
   }
   function idFloorsApply(o) {
     const s = o || {};
@@ -26049,8 +26049,8 @@ id: nextVoucherId(),
     لكل الشركات من غير SQL. */
   const OWN_CAP_PREFIX = "رأس المال - ";
   const OWN_WD_PREFIX = "مسحوبات - ";
-  function cacheOwners(list) { try { localStorage.setItem(LS_OWNERS, JSON.stringify(list || [])); } catch (e) {} }
-  function cachedOwners() { try { return JSON.parse(localStorage.getItem(LS_OWNERS) || "[]") || []; } catch (e) { return []; } }
+  function cacheOwners(list) { try { MZNS.set(LS_OWNERS, JSON.stringify(list || [])); } catch (e) {} }
+  function cachedOwners() { try { return JSON.parse(MZNS.get(LS_OWNERS) || "[]") || []; } catch (e) { return []; } }
   function isEquityAcc(a) { return !!a && String(a.type || "").toLowerCase() === "equity"; }
   /* بناء 414: الجذر 3 لازم نوعه group (قيد قاعدة البيانات: الحساب الرئيسي 3 لازم يكون مجموعة).
      أي صف اتحفظ بنوع equity كان بيرفض رفع كل دليل الحسابات بخطأ 23514 ويفضل معلّق للأبد. */
@@ -29001,7 +29001,7 @@ id: nextVoucherId(),
   function settCurrentOrgId() {
     try { if (window.DATA && DATA.orgId) { const v = DATA.orgId(); if (v) return String(v); } } catch (e) { }
     try { const o = (window.DATA && DATA.org) ? DATA.org() : null; if (o && o.id) return String(o.id); } catch (e) { }
-    try { const s = localStorage.getItem(LS_STATE_ORG); if (s) return String(s); } catch (e) { }
+    try { const s = MZNS.get(LS_STATE_ORG); if (s) return String(s); } catch (e) { }
     return null;
   }
   // مفتاح التخزين المحلي **لكل شركة على حدة** — شركة تانية ما تقرأش ولا تمسحش تعديل دي
@@ -29013,7 +29013,7 @@ id: nextVoucherId(),
   }
   function settReadPending(prefix) {
     try {
-      const raw = localStorage.getItem(settPendingKey(prefix));
+      const raw = MZNS.get(settPendingKey(prefix));
       if (!raw) return null;
       const p = JSON.parse(raw);
       return (p && typeof p === "object") ? p : null;
@@ -29024,7 +29024,7 @@ id: nextVoucherId(),
       const all = settReadPending(prefix) || {};
       all[key] = JSON.parse(JSON.stringify(list || []));
       all.__at = new Date().toISOString();
-      localStorage.setItem(settPendingKey(prefix), JSON.stringify(all));
+      MZNS.set(settPendingKey(prefix), JSON.stringify(all));
       return true;
     } catch (e) { return false; }
   }
@@ -29035,8 +29035,8 @@ id: nextVoucherId(),
       if (!all) return;
       if (key) delete all[key];
       const left = SETT_LIST_KEYS.filter((x) => Array.isArray(all[x]));
-      if (!key || !left.length) localStorage.removeItem(k);
-      else localStorage.setItem(k, JSON.stringify(all));
+      if (!key || !left.length) MZNS.remove(k);
+      else MZNS.set(k, JSON.stringify(all));
     } catch (e) { }
   }
   function settPendingKeys(prefix) {
@@ -30778,7 +30778,7 @@ id: nextVoucherId(),
   function restoreData(jsonStr) {
     try {
       const o = JSON.parse(jsonStr);
-      const set = (key, val) => localStorage.setItem(key, JSON.stringify(val));
+      const set = (key, val) => MZNS.set(key, JSON.stringify(val));
       set(LS_SETTINGS, o.settings || defaultSettings);
       set(LS_CUSTOMERS, o.customers || []);
       set(LS_TXS, o.txs || []);
@@ -30814,7 +30814,7 @@ id: nextVoucherId(),
       return;
     }
     if (!confirm("سيتم مسح جميع البيانات المحفوظة في المتصفح والعودة للبيانات التجريبية. هل أنت متأكد؟")) return;
-    LS_ALL_KEYS.forEach((k) => localStorage.removeItem(k));
+    LS_ALL_KEYS.forEach((k) => MZNS.remove(k));
     loadData();
     toast("تم مسح البيانات والعودة للوضع التجريبي.", "success");
     showView(homeViewOf());
@@ -32069,9 +32069,9 @@ const pwEye = document.getElementById("btnShowPass");
     $("#btnWipe").addEventListener("click", () => {
       try {
         Object.keys(localStorage).forEach((k) => {
-          if (k.indexOf("sb-") === 0) localStorage.removeItem(k);
+          if (k.indexOf("sb-") === 0) MZNS.remove(k);
         });
-        try { if (window.DATA && DATA.sesClear) DATA.sesClear(); else localStorage.removeItem("mizan_session_v1"); } catch (e) { } // توكن الجلسة المستمرة
+        try { if (window.DATA && DATA.sesClear) DATA.sesClear(); else MZNS.remove("mizan_session_v1"); } catch (e) { } // توكن الجلسة المستمرة
       } catch (e) { }
       A.online = false;
       $("#btnLogout").hidden = true;
@@ -32202,7 +32202,7 @@ const pwEye = document.getElementById("btnShowPass");
     const org = DATA && DATA.org && DATA.org() ? DATA.org().id : null;
     if (!org) return;
     let src = null;
-    try { src = localStorage.getItem(LS_SRC_ORG); } catch (e) { }
+    try { src = MZNS.get(LS_SRC_ORG); } catch (e) { }
     const owned = localStateOrg();
     // 🛡 بناء 309: شركة اتعملت دلوقتي ⇒ مسح إجباري شامل حتى لو الختم القديم كان
     // بنفس المعرّف (شركة محذوفة اترجعت بنفس الـ uuid)، أو كان اسمها زي شركة قديمة.
@@ -32211,12 +32211,12 @@ const pwEye = document.getElementById("btnShowPass");
     if (newOrgCleanPending(org)) {
       pharmaEmit("resetRx");
       wipeLocalTables({ dropOutbox: true });
-      try { localStorage.removeItem(LS_SYNCED + ":" + org); } catch (e) { }
-      try { localStorage.removeItem("mizan_pharma_data_v1:" + org); } catch (e) { }
-      try { localStorage.removeItem(LS_STOCK_SHEETS + ":" + org); } catch (e) { }
-      try { localStorage.removeItem(SETT_PENDING_PREFIX + org); } catch (e) { }
-      try { localStorage.removeItem(SETT_PENDING_PREFIX + "own_" + org); } catch (e) { }
-      try { localStorage.removeItem(LS_SRC_ORG); } catch (e) { }
+      try { MZNS.remove(LS_SYNCED + ":" + org); } catch (e) { }
+      try { MZNS.remove("mizan_pharma_data_v1:" + org); } catch (e) { }
+      try { MZNS.remove(LS_STOCK_SHEETS + ":" + org); } catch (e) { }
+      try { MZNS.remove(SETT_PENDING_PREFIX + org); } catch (e) { }
+      try { MZNS.remove(SETT_PENDING_PREFIX + "own_" + org); } catch (e) { }
+      try { MZNS.remove(LS_SRC_ORG); } catch (e) { }
       stampStateOrg(org);
       clearNewOrgClean(org);
       toast("شركة جديدة — بدأت بحالة فاضية تمامًا ✅", "ok");
@@ -32227,7 +32227,7 @@ const pwEye = document.getElementById("btnShowPass");
       // بيانات شركة ما تظهرش في شركة تانية حتى قبل ما السحابة تنزل.
       pharmaEmit("resetRx");
       wipeLocalTables();
-      try { localStorage.removeItem(LS_SRC_ORG); } catch (e) { }
+      try { MZNS.remove(LS_SRC_ORG); } catch (e) { }
       // الختم الجديد: من لحظة المسح الحالة المحلية في المتصفح ده «تاعة» الشركة
       // اللي داخلين ليها (فاضية لحد ما السحابة تنزل) — كذا أي نداء تاني
       // لحارس العزل ما يمسحش بيانات الشركة اللي اتسحبت للتو.
@@ -32235,7 +32235,7 @@ const pwEye = document.getElementById("btnShowPass");
       toast(owned ? "تم مسح بيانات الشركة السابقة من هذا المتصفح"
                   : "بدء نظيف: مفيش أي بيانات شركة تانية على هذا المتصفح", "ok");
     }
-    try { localStorage.setItem(LS_SRC_ORG, org); } catch (e) { }
+    try { MZNS.set(LS_SRC_ORG, org); } catch (e) { }
   }
 
   function seedPushFromLocal() {
@@ -32252,14 +32252,14 @@ const pwEye = document.getElementById("btnShowPass");
   // البصمة بتوصل مجانًا مع بيانات الصلاحية (access.features.reset_epoch) — مافيش نداء إضافي.
   function localResetEpoch(org) {
     try {
-      const s = localStorage.getItem(LS_RESET_EPOCH) || "";
+      const s = MZNS.get(LS_RESET_EPOCH) || "";
       const i = s.indexOf("|");
       if (i < 0 || s.slice(0, i) !== org) return 0;
       return Number(s.slice(i + 1)) || 0;
     } catch (e) { return 0; }
   }
   function stampResetEpoch(org, ep) {
-    try { localStorage.setItem(LS_RESET_EPOCH, org + "|" + ep); } catch (e) { }
+    try { MZNS.set(LS_RESET_EPOCH, org + "|" + ep); } catch (e) { }
   }
   // لو بصمة السحابة أكبر من بصمة الجهاز ⇒ الشركة اتفضّت من عند المالك ⇒ نمسح كاش
   // الجهاز (بلا أي رفع: wipeLocalTables بتطفّي pushTable) قبل adoptCloud، فالحالة
@@ -33003,22 +33003,22 @@ const pwEye = document.getElementById("btnShowPass");
   }
 
   function persistLocalFromCloud() {
-    localStorage.setItem(LS_CUSTOMERS, JSON.stringify(customers));
-    localStorage.setItem(LS_TXS, JSON.stringify(txs));
-    localStorage.setItem(LS_PRODUCTS, JSON.stringify(products));
-    localStorage.setItem(LS_SALES, JSON.stringify(sales));
-    localStorage.setItem(LS_TREASURY, JSON.stringify(treasury));
-    localStorage.setItem(LS_SUPPLIERS, JSON.stringify(suppliers));
-    localStorage.setItem(LS_SUP_TXS, JSON.stringify(supplierTxs));
-    localStorage.setItem(LS_PURCHASES, JSON.stringify(purchases));
-    localStorage.setItem(LS_ACCOUNTS, JSON.stringify(accounts));
-    localStorage.setItem(LS_JOURNAL, JSON.stringify(journalEntries));
-    localStorage.setItem(LS_VOUCHERS, JSON.stringify(vouchers));
-    localStorage.setItem(LS_SALE_RETURNS, JSON.stringify(saleReturns));
-    localStorage.setItem(LS_PURCHASE_RETURNS, JSON.stringify(purchaseReturns));
-    localStorage.setItem(LS_FIXED_ASSETS, JSON.stringify(fixedAssets));
-    localStorage.setItem(LS_SHIFTS, JSON.stringify(shifts));
-    localStorage.setItem(LS_CAR_TRIPS, JSON.stringify(carTrips));
+    MZNS.set(LS_CUSTOMERS, JSON.stringify(customers));
+    MZNS.set(LS_TXS, JSON.stringify(txs));
+    MZNS.set(LS_PRODUCTS, JSON.stringify(products));
+    MZNS.set(LS_SALES, JSON.stringify(sales));
+    MZNS.set(LS_TREASURY, JSON.stringify(treasury));
+    MZNS.set(LS_SUPPLIERS, JSON.stringify(suppliers));
+    MZNS.set(LS_SUP_TXS, JSON.stringify(supplierTxs));
+    MZNS.set(LS_PURCHASES, JSON.stringify(purchases));
+    MZNS.set(LS_ACCOUNTS, JSON.stringify(accounts));
+    MZNS.set(LS_JOURNAL, JSON.stringify(journalEntries));
+    MZNS.set(LS_VOUCHERS, JSON.stringify(vouchers));
+    MZNS.set(LS_SALE_RETURNS, JSON.stringify(saleReturns));
+    MZNS.set(LS_PURCHASE_RETURNS, JSON.stringify(purchaseReturns));
+    MZNS.set(LS_FIXED_ASSETS, JSON.stringify(fixedAssets));
+    MZNS.set(LS_SHIFTS, JSON.stringify(shifts));
+    MZNS.set(LS_CAR_TRIPS, JSON.stringify(carTrips));
   }
 
   /* ================== شاشة "غير متاح" (وقت/قفل/حجب) ================== */
@@ -33640,12 +33640,12 @@ const pwEye = document.getElementById("btnShowPass");
       '<div style="margin-top:8px">بعد التنزيل: فك الضغط، افتح <b>' + LIC_EXE + '</b>، اكتب اسم مستخدم الشركة وكلمة المرور، واضغط «تفعيل بالحساب». الإنترنت مطلوب وقت التفعيل بس.</div>' +
       '</div>';
   }
-  function licSavedEnd(orgId) { try { const m = JSON.parse(localStorage.getItem("mz_lic_end_saved") || "{}"); return m[orgId] || ""; } catch (e) { return ""; } }
+  function licSavedEnd(orgId) { try { const m = JSON.parse(MZNS.get("mz_lic_end_saved") || "{}"); return m[orgId] || ""; } catch (e) { return ""; } }
   function licStoreEnd(orgId, end) {
     try {
-      const m = JSON.parse(localStorage.getItem("mz_lic_end_saved") || "{}");
+      const m = JSON.parse(MZNS.get("mz_lic_end_saved") || "{}");
       if (end) m[orgId] = end; else delete m[orgId];
-      localStorage.setItem("mz_lic_end_saved", JSON.stringify(m));
+      MZNS.set("mz_lic_end_saved", JSON.stringify(m));
     } catch (e) { }
   }
   function licFindOrg(orgId) {
@@ -35465,12 +35465,12 @@ const pwEye = document.getElementById("btnShowPass");
 
   function retiredKey(type) { return "mizan_retired_" + (DATA.orgId && DATA.orgId() || "local") + "_" + type; }
   function loadRetiredLocal(type) {
-    try { (JSON.parse(localStorage.getItem(retiredKey(type)) || "[]")).forEach((c) => RETIRED[type].add(c)); } catch (e) {}
+    try { (JSON.parse(MZNS.get(retiredKey(type)) || "[]")).forEach((c) => RETIRED[type].add(c)); } catch (e) {}
   }
   function retireLocal(type, code) {
     if (!code) return;
     RETIRED[type].add(code);
-    try { localStorage.setItem(retiredKey(type), JSON.stringify(Array.from(RETIRED[type]))); } catch (e) {}
+    try { MZNS.set(retiredKey(type), JSON.stringify(Array.from(RETIRED[type]))); } catch (e) {}
     if (A.online && DATA.codeRetire) DATA.codeRetire(type, code).catch(() => {});
   }
   function refreshRetired(type) {
@@ -35478,7 +35478,7 @@ const pwEye = document.getElementById("btnShowPass");
     if (A.online && DATA.codeListRetired) {
       DATA.codeListRetired(type).then((codes) => {
         (codes || []).forEach((c) => RETIRED[type].add(c));
-        try { localStorage.setItem(retiredKey(type), JSON.stringify(Array.from(RETIRED[type]))); } catch (e) {}
+        try { MZNS.set(retiredKey(type), JSON.stringify(Array.from(RETIRED[type]))); } catch (e) {}
       }).catch(() => {});
     }
   }
@@ -35818,7 +35818,7 @@ const pwEye = document.getElementById("btnShowPass");
   }
 
   // ---- تعليمات المسح الضوئي (بناء 168): نافذة بزر «تم» + خيار «لا تظهر تاني» + زرار دائم ----
-  function scanHelpSuppressed() { try { return localStorage.getItem(LS_SCAN_NOHELP) === "1"; } catch (e) { return false; } }
+  function scanHelpSuppressed() { try { return MZNS.get(LS_SCAN_NOHELP) === "1"; } catch (e) { return false; } }
   function scanHelpShow() {
     const cb = $("#scanHelpNoShow");
     if (cb) cb.checked = scanHelpSuppressed();
@@ -35831,8 +35831,8 @@ const pwEye = document.getElementById("btnShowPass");
   function scanHelpClose() {
     const cb = $("#scanHelpNoShow");
     try {
-      if (cb && cb.checked) localStorage.setItem(LS_SCAN_NOHELP, "1");
-      else localStorage.removeItem(LS_SCAN_NOHELP);
+      if (cb && cb.checked) MZNS.set(LS_SCAN_NOHELP, "1");
+      else MZNS.remove(LS_SCAN_NOHELP);
     } catch (e) {}
     hideModal("mScanHelp");
   }
@@ -36357,7 +36357,7 @@ const pwEye = document.getElementById("btnShowPass");
     // الموثوق من ملف الديسك عند فتح البرنامج على origin جديد أو بعد مسح الكاش.
     try {
       bootLsPresent = {};
-      LS_ALL_KEYS.forEach((k) => { bootLsPresent[k] = !!localStorage.getItem(k); });
+      LS_ALL_KEYS.forEach((k) => { bootLsPresent[k] = !!MZNS.get(k); });
     } catch (e) { bootLsPresent = {}; }
     loadData();
     recalculateCustomerBalances();
@@ -36375,7 +36375,7 @@ const pwEye = document.getElementById("btnShowPass");
       setupAuth();
       // 🔄 جلسة محفوظة؟ → شاشة تحميل صغيرة ودخول مباشر من غير شاشة الدخول
       var savedSession = false;
-      try { savedSession = !!(window.DATA && DATA.sesHas ? DATA.sesHas() : localStorage.getItem("mizan_session_v1")); } catch (e) { }
+      try { savedSession = !!(window.DATA && DATA.sesHas ? DATA.sesHas() : MZNS.get("mizan_session_v1")); } catch (e) { }
       if (savedSession && window.DATA.autoLogin) {
         setDbStatus("🟡 جارٍ استرجاع الجلسة...");
         $("#bootSplash").hidden = false;
@@ -36482,7 +36482,7 @@ const pwEye = document.getElementById("btnShowPass");
         var keys = {}, n = 0;
         for (var i = 0; i < localStorage.length; i++) {
           var k = localStorage.key(i);
-          if (k && k.indexOf('mizan') === 0 && k !== 'mizan_import_once_v1') { keys[k] = localStorage.getItem(k); n++; }
+          if (k && (k.indexOf('mizan') === 0 || k.indexOf('pharma') === 0) && k !== 'mizan_import_once_v1' && k !== 'pharma_import_once_v1') { keys[k] = MZNS.get(k); n++; }
         }
         if (!n) { alert('no data in this browser to export'); return; }
         var obj = { kind: 'mizan-export', v: 1, at: new Date().toISOString(), count: n, keys: keys };

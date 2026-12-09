@@ -11,6 +11,106 @@
 
   var CFG = window.MIZAN_CONFIG || { url: "", anon: "" };
   var ONLINE = !!(CFG.url && CFG.anon);
+  /* ══════════════════════════════════════════════════════════════════
+     🧱 build 149 — عزل تخزين فارما عن ميزان (mizan_* → pharma_*)
+     المنتجين على نفس الـ origin وبنفس أسماء المفاتيح، فكان كل واحد يقدر
+     يقرأ جلسة وطابور رفع التاني. كل وصول للتخزين في فارما بقى يمر من هنا:
+     المفتاح بيتحوّل لـ pharma_<نفس الباقي>، وقيمة المفتاح القديم بتتنقل
+     **مرة واحدة لكل مفتاح** وبس لما نثبت إنها بتاعة فارما، وبعد قراءة
+     تحقّق. أي مفتاح ما نثبتش ملكيته بيفضل مكانه (ده بيانات ميزان).
+     ══════════════════════════════════════════════════════════════════ */
+  var MZNS = (function () {
+    var OLD = "mizan_", NEW = "pharma_";
+    /* ختم الحالة القديم بيفضل مكانه بعد النسخ: هو الدليل الوحيد على مين كتب
+       البيانات القديمة، ولو مسحناه بقى أي مفتاح قديم يبان ملكنا. */
+    var KEEP = {}; KEEP[OLD + "state_org_v1"] = 1;
+    var PROJ = (function () {
+      var u = "";
+      try { u = String((window.MIZAN_CONFIG && window.MIZAN_CONFIG.url) || ""); } catch (e) { u = ""; }
+      return (u.split("//")[1] || "").split(".")[0] || "";
+    })();
+    function rg(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function rs(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+    function rd(k) { try { localStorage.removeItem(k); return true; } catch (e) { return false; } }
+    /* مشروع التوكن المحفوظ: من claim الـ iss — بيتقرأ محليًا بلا شبكة */
+    function refOfTok(v) {
+      try {
+        var t = JSON.parse(v), a = String((t && t.a) || ""), p = a.split(".")[1];
+        if (!p) return "";
+        var j = JSON.parse(decodeURIComponent(escape(atob(p.replace(/-/g, "+").replace(/_/g, "/")))));
+        var iss = String((j && j.iss) || "");
+        return (iss.split("//")[1] || "").split(".")[0] || "";
+      } catch (e) { return ""; }
+    }
+    function sesRef() {
+      var c = [NEW + "session_v1:" + PROJ, OLD + "session_v1:" + PROJ, OLD + "session_v1", NEW + "session_v1"];
+      for (var i = 0; i < c.length; i++) { var v = rg(c[i]); if (v) { var r = refOfTok(v); if (r) return r; } }
+      return "";
+    }
+    /* جلسة فارما مثبتة = التوكن المحفوظ بتاع مشروع فارما نفسه */
+    function proven() { return !!PROJ && sesRef() === PROJ; }
+    function curOrg() {
+      try { if (typeof orgRow !== "undefined" && orgRow && orgRow.id) return String(orgRow.id); } catch (e) { }
+      var s = rg(NEW + "state_org_v1");
+      return s ? String(s) : null;
+    }
+    /* الشركة المذكورة داخل اسم المفتاح (لو فيه) */
+    function orgInKey(k) {
+      var m;
+      if ((m = k.match(/^mizan_nbreg:([^:]+):/))) return m[1];
+      if ((m = k.match(/^mizan_retired_([^_]+)_/))) return m[1];
+      var i = k.lastIndexOf(":");
+      if (i > 6) {
+        var t = k.slice(i + 1);
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i.test(t)) return t;
+      }
+      return "";
+    }
+    /* هل القيمة القديمة دي بتاعة فارما؟ (وإلا فهي بيانات ميزان وما تتلمسش) */
+    function owns(k, v) {
+      if (k === OLD + "session_v1") return refOfTok(v) === PROJ;
+      if (k.indexOf(OLD + "session_v1:") === 0) return k.slice((OLD + "session_v1:").length) === PROJ;
+      if (k.indexOf(OLD + "offline_ctx_v1:") === 0) return k.slice((OLD + "offline_ctx_v1:").length) === PROJ;
+      if (!proven()) return false;
+      var co = curOrg();
+      if (!co) return false;
+      var o = orgInKey(k);
+      if (o) return String(o) === co;
+      /* ختم الحالة القديم هو دليل الملكية: مين كتب الحالة القديمة. بنقراه من
+         المفتاح القديم نفسه (وبنسيبه مكانه — شوف KEEP تحت) عشان ما نتبنّاش
+         بيانات ميزان بعد ما نكتب ختمنا الجديد. */
+      return String(rg(OLD + "state_org_v1") || "") === co;
+    }
+    function get(k) {
+      if (typeof k !== "string" || k.indexOf(OLD) !== 0) return rg(k);
+      var nk = NEW + k.slice(OLD.length);
+      var v = rg(nk);
+      if (v !== null) return v;
+      var lg = rg(k);
+      if (lg === null) return null;
+      if (!owns(k, lg)) return null;
+      if (!rs(nk, lg)) return lg;          // فشل النسخ ⇒ نقرأ القديم وما نسيبهاش ناقصة
+      if (rg(nk) === lg && !KEEP[k]) rd(k);   // الحذف بعد قراءة تحقّق بس (ما عدا دليل الملكية)
+      return lg;
+    }
+    function set(k, v) {
+      if (typeof k !== "string" || k.indexOf(OLD) !== 0) return rs(k, v);
+      return rs(NEW + k.slice(OLD.length), v);
+    }
+    function remove(k) {
+      if (typeof k !== "string" || k.indexOf(OLD) !== 0) return rd(k);
+      rd(NEW + k.slice(OLD.length));
+      var lg = rg(k);
+      if (lg !== null && !KEEP[k] && owns(k, lg)) rd(k);   // نمنع رجوع قيمة قديمة اتمسحت
+      return true;
+    }
+    return {
+      get: get, set: set, remove: remove, owns: owns, proven: proven,
+      org: curOrg, ref: function () { return PROJ; },
+      legacyOf: function (k) { return NEW + k.slice(OLD.length); }
+    };
+  })();
+  try { window.MZNS = MZNS; } catch (e) { }
   var sb = null;
   var profile = null;
   var orgRow = null;
@@ -34,11 +134,11 @@
 
   function deviceId() {
     var v = "";
-    try { v = localStorage.getItem(DEVICE_KEY) || ""; } catch (e) { }
+    try { v = MZNS.get(DEVICE_KEY) || ""; } catch (e) { }
     if (!v) {
       v = "d" + Date.now().toString(36) + "-" +
         Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
-      try { localStorage.setItem(DEVICE_KEY, v); } catch (e) { }
+      try { MZNS.set(DEVICE_KEY, v); } catch (e) { }
     }
     return v;
   }
@@ -198,7 +298,7 @@
   function currentResetEpoch() {
     try {
       var o = orgId(); if (!o) return 0;
-      var s = localStorage.getItem("mizan_reset_epoch_v1") || "";
+      var s = MZNS.get("mizan_reset_epoch_v1") || "";
       var i = s.indexOf("|");
       if (i < 0 || s.slice(0, i) !== o) return 0;
       return Number(s.slice(i + 1)) || 0;
@@ -221,7 +321,7 @@
       var cur = orgId();
       if (!cur) return false;
       var stamp = null;
-      try { stamp = localStorage.getItem("mizan_state_org_v1"); } catch (e) { }
+      try { stamp = MZNS.get("mizan_state_org_v1"); } catch (e) { }
       if (String(stamp || "") === String(cur)) return false;
       window.__mzOrgBlocked = (window.__mzOrgBlocked || 0) + 1;
       try { console.warn("mizan: كتابة اتمنعت — حالة الجهاز مش مختومة بالشركة الحالية", url.split("/rest/v1/")[1]); } catch (e) { }
@@ -259,24 +359,24 @@
   function sesKey() { return SES_KEY_BASE + ":" + projectRef(); }
   function sesRaw() {
     try {
-      var v = localStorage.getItem(sesKey());
+      var v = MZNS.get(sesKey());
       if (v) return v;
-      var legacy = localStorage.getItem(SES_KEY_BASE); /* migrate once so this change logs nobody out */
-      if (legacy) { localStorage.setItem(sesKey(), legacy); return legacy; }
+      var legacy = MZNS.get(SES_KEY_BASE); /* migrate once so this change logs nobody out */
+      if (legacy) { MZNS.set(sesKey(), legacy); return legacy; }
     } catch (e) { }
     return null;
   }
   function saveSessionTokens(session) {
     try {
       if (session && session.access_token && session.refresh_token) {
-        localStorage.setItem(sesKey(), JSON.stringify({
+        MZNS.set(sesKey(), JSON.stringify({
           a: session.access_token, r: session.refresh_token
         }));
       }
     } catch (e) { }
   }
   function clearSessionTokens() {
-    try { localStorage.removeItem(sesKey()); } catch (e) { }
+    try { MZNS.remove(sesKey()); } catch (e) { }
   }
   /* build 405: a network failure at boot must not destroy the saved session - only a real
      auth rejection should. The offline cashier depends on the device keeping its session. */
@@ -569,7 +669,7 @@
   function loadEager() {
     var tasks = EAGER.map(function (t) {
       return readComplete(t).then(function (res) {
-        try { localStorage.setItem(cacheKey(t), JSON.stringify(res)); } catch (e) { }
+        try { MZNS.set(cacheKey(t), JSON.stringify(res)); } catch (e) { }
         return res;
       }).catch(function (err) {
         // 🆕 مهمة 98: جدول اختياري مالوش وجود على السحابة لسه = فاضي، مش فشل تحميل
@@ -584,7 +684,7 @@
     });
   }
   function eagerCache(t) {
-    try { return JSON.parse(localStorage.getItem(cacheKey(t)) || "null"); } catch (e) { return null; }
+    try { return JSON.parse(MZNS.get(cacheKey(t)) || "null"); } catch (e) { return null; }
   }
 
   function loadEagerAll() {
@@ -740,11 +840,11 @@
   function saveOfflineCtx() {
     try {
       if (!orgRow || !profile) return;
-      localStorage.setItem(offlineCtxKey(), JSON.stringify({ org: orgRow, profile: profile, at: Date.now() }));
+      MZNS.set(offlineCtxKey(), JSON.stringify({ org: orgRow, profile: profile, at: Date.now() }));
     } catch (e) { }
   }
   function offlineCtx() {
-    try { var v = localStorage.getItem(offlineCtxKey()); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+    try { var v = MZNS.get(offlineCtxKey()); return v ? JSON.parse(v) : null; } catch (e) { return null; }
   }
   function restoreOfflineCtx() {
     var c = offlineCtx();
@@ -1403,7 +1503,7 @@ function changeMyPassword(oldPass, newPass) {
     saveOfflineCtx: saveOfflineCtx,
     restoreOfflineCtx: restoreOfflineCtx,
     sesHas: function () { return !!sesRaw(); },
-    sesClear: function () { try { localStorage.removeItem(sesKey()); } catch (e) { } },
+    sesClear: function () { try { MZNS.remove(sesKey()); } catch (e) { } },
     authNetErr: function () { return lastAuthNetErr; },
     requestAccess: requestAccess,
     accessInfo: accessInfo,
