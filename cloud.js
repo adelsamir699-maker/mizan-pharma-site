@@ -32,6 +32,13 @@
     return detUuid(table, n) === id.toLowerCase() ? n : null;     // إثبات إن الرقم ده مصدر الـ id
   }
 
+  // 🧱 بناء 470: رقم محلي اصطناعي ثابت لصف سحابي معرّفه عشوائي (مش متولّد من رقم محلي).
+  //    سالب عشان مايتصادمش مع أرقام الأجهزة ومايرفعش أرضية ترقيم القيود.
+  function syntheticLocalId(table, id) {
+    var h = (hexHash(String(table) + ":" + String(id || "")) >>> 0) % 1000000000;
+    return -(h + 1);
+  }
+
   // تاريخ المستند: النص الفاضي بيكسر عمود date في السحابة (والدورة كلها بتفشل) → بلا تاريخ = null
   function docDate(r) {
     var d = r.invoiceDate || r.date || r.returnDate || r.docDate || "";
@@ -1190,15 +1197,25 @@
       toCloud: function (r) {
         // 🆕 بناء 118: app.js بيخزّن القيد بأسماء number/desc/ref — والعمود اسمه jrn_no/description/ref_type.
         // من غير الفallback ده كان كل قيد يدوي بيركب السحابة «بلا بيان وبلا رقم حقيقي».
-        return { id: detUuid("journal_entries", r.id), org_id: DATA.orgId(), local_id: r.id,
-          jrn_no: r.jrnNo || r.number || r.id, doc_date: docDate(r), ref_type: r.refType || r.ref || "",
+        // 🧱 بناء 470: صف سحابي بلا local_id (الافتتاحي BAL:OPEN) بياخد رقمًا محليًا سالبًا.
+        // ممنوع نرفع رقمًا سالبًا مكان local_id، وممنوع نعمل صف جديد: بنحدّث نفس صف السحابة بمعرّفه.
+        var neg = r && Number(r.id) < 0;
+        var lid = neg ? (r.local_id != null ? r.local_id : null) : r.id;
+        return { id: (neg && r.cloudId) ? r.cloudId : detUuid("journal_entries", r.id),
+          org_id: DATA.orgId(), local_id: lid,
+          jrn_no: r.jrnNo || r.number || (neg ? null : r.id), doc_date: docDate(r), ref_type: r.refType || r.ref || "",
           ref_id: (r.refId || "").toString(), description: r.description || r.desc || "" };
       },
       fromCloud: function (r) {
         // 🆕 بناء 118: ترجيع نفس أسماء الحقول اللي شاشة «القيود اليومية» بتقرأها
         // (number/desc/ref/debit/credit). قبل كده كانت بترجع jrnNo/description فقط ⇒
         // الجدول بيطلع صفوف فاضية بعد أي إعادة تشغيل رغم إن البيانات موجودة على السحابة.
-        return { id: r.local_id, number: r.jrn_no, jrnNo: r.jrn_no, date: cleanDate(r.doc_date),
+        // 🧱 بناء 470: قيود السحابة اللي بلا local_id (الافتتاحي BAL:OPEN) كانت بتضيع كلها على الويب.
+        // mergePulled بيرمي أي صف id بتاعه null — والنتيجة كانت 390 مقابل 393.
+        // الحل: نستعيد الرقم المحلي من الـ uuid الحتمي، ولو عشوائي نديه رقمًا اصطناعيًا ثابتًا.
+        var lid = (r.local_id != null) ? Number(r.local_id) : localIdFromUuid("journal_entries", r.id);
+        if (lid == null) lid = syntheticLocalId("journal_entries", r.id);
+        return { id: lid, cloudId: r.id, number: r.jrn_no, jrnNo: r.jrn_no, date: cleanDate(r.doc_date),
           desc: r.description || "", description: r.description || "",
           ref: r.ref_type || "", refType: r.ref_type || "", refId: r.ref_id,
           debit: 0, credit: 0, lines: [] };
@@ -2543,7 +2560,8 @@
   function attachJournalLines(entries, byEntry, name) {
     (entries || []).forEach(function (en) {
       if (!en) return;
-      var pid = (W.idMap[name] || {})[Number(en.id)] || detUuid(name, Number(en.id));
+      // 🧱 بناء 470: صف بلا local_id على السحابة بيتربط بأسطره بمعرّف السحابة الأصلي (cloudId).
+      var pid = en.cloudId || (W.idMap[name] || {})[Number(en.id)] || detUuid(name, Number(en.id));
       en.lines = [];
       bySorted((byEntry || {})[pid] || []).forEach(function (l) {
         en.lines.push(META[name].itemFromCloud(l));
