@@ -32346,6 +32346,8 @@ const pwEye = document.getElementById("btnShowPass");
         try { ensureChecksAccounts(); } catch (e) { }
         try { reconcileCheckAdvances(); } catch (e) { }
         persistLocalFromCloud();
+        /* 🧱 بناء 146: التحميل نجح فعلاً — أي خطوة تفشل بعد كده ما تقلبش شريط الحالة */
+        A.cloudLoaded = true;
         // 🔑 ختم ملكية الحالة: اللي في المتصفح ده دلوقتي = بيانات هذه الشركة بالذات
         try { stampStateOrg(DATA.org && DATA.org() ? DATA.org().id : null); } catch (e) { }
         seedPushFromLocal();
@@ -32424,8 +32426,18 @@ const pwEye = document.getElementById("btnShowPass");
       }).catch((e) => {
         // الصلاحيات مؤكدة لكن تحميل البيانات فشل (مشكلة اتصال) → نفتح ببيانات محلية
         A.adopting = false;
-        setDbStatus("🟠 مشكلة اتصال");
-        toast("تعذّر تحميل بيانات السحابة: " + e.message, "error");
+        try { window.__mzBootErr = String((e && e.message) || e || ""); } catch (e2) { }
+        if (A.cloudLoaded) {
+          setDbStatus("🟢 متصل بالسحابة");
+          try {
+            const pOk = DATA.getProfile();
+            if (pOk) setUserInfo("👤 " + (pOk.full_name || DATA.email()) + " | الصلاحية: " + roleLabel((pOk && pOk.role) ? pOk : ((DATA.accessInfo ? DATA.accessInfo() : null) || pOk)));
+          } catch (e3) { }
+          toast("التحميل تم، لكن خطوة ما كملتش: " + ((e && e.message) || e), "error");
+        } else {
+          setDbStatus("🟠 مشكلة اتصال");
+          toast("تعذّر تحميل بيانات السحابة: " + e.message, "error");
+        }
         initApp();
         /* 🛡 بناء 268: البيانات المحلية/السجل ممكن يكونوا وصلوا ⇒ أعِد تقييم هوية المندوب */
         try { vanRepBootKick(); } catch (e2) { }
@@ -33007,6 +33019,8 @@ const pwEye = document.getElementById("btnShowPass");
   function isTransportAskError(err) {
     if (!err) return false;
     if (err.mizanAsk === "unreachable") return true;
+    /* ⏱ بناء 146: مهلة التحقق من الصلاحية بتتعامل زي مشكلة اتصال */
+    if (err.mizanAsk === "timeout") return true;
     if (err.mizanAsk === "denied") return false;
     return /failed to fetch|fetch failed|network|networkerror|econn|etimedout|enotfound|offline|load fail/i.test(String(err.message || err));
   }
@@ -33020,7 +33034,20 @@ const pwEye = document.getElementById("btnShowPass");
     const el = stageEl || $("#authMsg");
     if (el) setAuthMsg(el, msg, "err");
   }
+  /* ⏱ بناء 146: تنبيه «بياخد وقت أطول» بعد 30 ثانية — الطلب لسه شغال */
+  window.__mzAskSlow = function () {
+    try {
+      const scr = $("#loginScreen");
+      if (scr && scr.hidden) return;
+      const m = $("#authMsg");
+      if (m) setAuthMsg(m, "التحقق بياخد وقت أطول من المعتاد… استنى لحظة، ولو ما فتحش دوس «دخول» تاني.", "");
+    } catch (e) { }
+  };
   function handleAskFailure(err, stageEl) {
+    if (err && err.mizanAsk === "timeout") {
+      showLoginRetry(stageEl, "السيرفر ما ردّش خالص على التحقق من صلاحيتك (عدّت دقيقتين) — اتأكد من الإنترنت ودوس «دخول» تاني للمحاولة من جديد.");
+      return;
+    }
     if (isTransportAskError(err)) {
       showLoginRetry(stageEl, "تعذّر الوصول للسحابة (الإنترنت أو السيرفر مشغول) — اتأكد من الاتصال ودوس دخول تاني.");
       return;

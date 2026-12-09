@@ -769,6 +769,30 @@
     e.mizanCode = (err && err.code) || null;
     return e;
   }
+  /* ⏱ بناء 146: التحقق من الصلاحية ما يفضلش «جاري التحقق...» للأبد.
+     - بعد 30 ثانية: رسالة «بياخد وقت أطول» (الطلب لسه شغال، ما بنلغيهوش).
+     - بعد دقيقتين: خطأ واضح وزر دخول تاني. */
+  var ASK_SLOW_MS = 30000;
+  var ASK_TIMEOUT_MS = 120000;
+  function withAskTimeout(pr, slowMs, hardMs) {
+    slowMs = slowMs || ASK_SLOW_MS;
+    hardMs = hardMs || ASK_TIMEOUT_MS;
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var tSlow = setTimeout(function () {
+        if (done) return;
+        try { if (typeof window !== "undefined" && typeof window.__mzAskSlow === "function") window.__mzAskSlow(); } catch (e) { }
+      }, slowMs);
+      var tHard = setTimeout(function () {
+        if (done) return;
+        done = true;
+        clearTimeout(tSlow);
+        reject(mizanAskErr(new Error("انتهت مهلة التحقق من الصلاحية"), "timeout"));
+      }, hardMs);
+      pr.then(function (v) { if (done) return; done = true; clearTimeout(tSlow); clearTimeout(tHard); resolve(v); },
+              function (e) { if (done) return; done = true; clearTimeout(tSlow); clearTimeout(tHard); reject(e); });
+    });
+  }
   function mizanAskTransport(err) {
     var m = String((err && (err.message || err.code)) || err || "");
     return /failed to fetch|fetch failed|network|networkerror|econn|etimedout|enotfound|enf|offline|load fail|fetch is not defined/i.test(m);
@@ -780,17 +804,17 @@
     try {
       var gs = (sb && sb.auth && typeof sb.auth.getSession === "function") ? sb.auth.getSession() : null;
       if (gs && typeof gs.then === "function") {
-        return gs.then(function (g) {
+        return withAskTimeout(gs.then(function (g) {
           if (!g || !g.data || !g.data.session) {
             var e0 = new Error("لا توجد جلسة دخول");
             e0.noSession = true;
             throw mizanAskErr(e0, "denied");
           }
-          return requestAccessCall();
-        });
+          return withAskTimeout(requestAccessCall());
+        }));
       }
     } catch (e) { }
-    return requestAccessCall();
+    return withAskTimeout(requestAccessCall());
   }
   function requestAccessCall() {
     var pr;
