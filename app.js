@@ -11452,7 +11452,8 @@ function saveSettings() {
      (٤) الترقيم اليومي يبدأ  و File هو مألوفات لكل (مستخدم + جهاز + يوم) — namespace مستقل.
      (٥) الفواتير القديمة (شكل 254) زي ما هي — القارئ الجديد يفهم الاثنين.
      ممنوع أي تخزين سحابي جديد — بصمة الجهاز محلية (localStorage + deviceId() القديم). */
-  const INV2_RE = /^([1-4])(\d{6})(\d{3})([0-9A-Z]{2})(\d{3,})$/;
+  const INV2_MARK = "D";   /* علامة ثابتة للشكل الجديد */
+  const INV2_RE = /^([1-4])(\d{6})(\d{3})D([0-9A-Z]{4})(\d{3,})$/;
   function invParseNew2(s) {
     const m = String(s == null ? "" : s).trim().match(INV2_RE);
     return m ? { digit: m[1], stamp: m[2], user: m[3], dev: m[4], seq: parseInt(m[5], 10) || 0 } : null;
@@ -11487,24 +11488,19 @@ function saveSettings() {
   /* بصمة الجهاز (حرفين [0-9A-Z]) — مشتقة دائمًا من deviceId() (بصمة الجهاز الأصلية)
      بهاش FNV ثابت: نفس الجهاز = نفس البصمة بعد كل إقلاع، بلا زراعة عشوائية في الترحيلات. */
   function invDevStamp() {
+    /* 🧱 بناء 471: بصمة الجهاز بقت ٤ خانات بدل ٢ — جهازين في نفس الشركة ونفس اليوم
+       ما يتصادموش. العلامة الثابتة "D" قبلها في رقم الفاتورة بتميّز الشكل الجديد عن القديم. */
     const CH = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    try {
-      const DE = window.DATA || {};
-      const did = (DE.deviceId && DE.deviceId()) || "";
-      if (did) {
-        let h = 5381;
-        for (let i = 0; i < did.length; i++) { h = (((h << 5) + h) + did.charCodeAt(i)) >>> 0; }
-        return CH[h % 36] + CH[(h >>> 5) % 36];
-      }
-    } catch (e) { }
-    /* اضمان: deviceId() غير متاح ⇒ بصمة محلية ثابتة تُصنع مرة واحدة على الجهاز نفسه */
-    let v = "";
-    try { v = localStorage.getItem("mizan_devStamp") || ""; } catch (e) { }
-    if (!v) {
-      v = CH[Math.floor(Math.random() * 36)] + CH[Math.floor(Math.random() * 36)];
-      try { localStorage.setItem("mizan_devStamp", v); } catch (e) { }
+    let basis = "";
+    try { const DE = window.DATA || {}; basis = (DE.deviceId && DE.deviceId()) || ""; } catch (e) { }
+    if (!basis) { try { basis = localStorage.getItem("mizan_devStamp") || ""; } catch (e) { } }
+    if (!basis) {
+      basis = "S" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+      try { localStorage.setItem("mizan_devStamp", basis); } catch (e) { }
     }
-    return v;
+    let h = 5381;
+    for (let i = 0; i < basis.length; i++) { h = (((h << 5) + h) + basis.charCodeAt(i)) >>> 0; }
+    return CH[h % 36] + CH[(h >>> 5) % 36] + CH[(h >>> 10) % 36] + CH[(h >>> 15) % 36];
   }
 
   // رقم المستند (فاتورة/مرتجع) كنصّ مهما كان الشكل القديم أو الجديد
@@ -11540,7 +11536,7 @@ function saveSettings() {
   function invPadSeq(n) { const s = String(n); return s.length >= 3 ? s : ("000" + s).slice(-3); }
   /* 🧾 بناء 290: الجديد بواسطة الشكل: نوع + تاريخ ٦ + مستخدم ٣ + جهاز ٢ + ترقيم ٣+ */
   function invNumberFor(kind, seq, dateISO) {
-    return (INV_KIND_DIGIT[kind] || "2") + invStamp6(dateISO) + invUserNo() + invDevStamp() +
+    return (INV_KIND_DIGIT[kind] || "2") + invStamp6(dateISO) + invUserNo() + INV2_MARK + invDevStamp() +
       invPadSeq(Math.max(1, Number(seq) || 1));
   }
   // الرقم اليومي التالي = أعلى ترقيم في **نفس namespace** (اليوم + المستخدم + الجهاز)
