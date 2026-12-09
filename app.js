@@ -17402,7 +17402,8 @@ id: nextVoucherId(),
       // 🟥 بناء 240 (F2): أول رقم من الأرضية الدائمة، مش «أكبر id + 1» — لو الحالة
       // المحلية اتمسحت (خروج/تبديل شركة) القديم كان يرجع يبدأ من أول و`detUuid`
       // يعيد uuid محفوظ على السحابة فيكتب حساب بنكي/محفظة فوق حساب تاني.
-      let nextId = idFloorTake("treasury", treasury);
+      let nextId = null;   // 🛡 بناء 142: الرقم الجديد بيتحجز بس لو فعلًا هنعمل سطر جديد (القديم كان بيحجز رقم في كل مزامنة)
+      const takeNextId = () => { if (nextId == null) nextId = idFloorTake("treasury", treasury); return nextId++; };
       const built = [];
       const used = {};
       let changed = false;
@@ -17448,7 +17449,18 @@ id: nextVoucherId(),
           if (uuidKey && takenUuid[uuidKey]) { changed = true; return; }   // سطر مكرر بنفس الرقم → نسخة واحدة
           if (!name) { out.push(row); return; }
           let prev = claim(byIdentity(row.local_id)) || claim(byName(type, name, row.account_no));
-          if (!prev) { prev = { id: nextId++, type: type, balance: null, openingBalance: 0, accountNo: "" }; changed = true; }
+          if (!prev) {
+            // 🛡 بناء 142: سطر الضبط عنده هوية (local_id أو uuid متولّد من رقم محلي) ⇒ نرجّع نفس الرقم
+            // بدل رقم جديد — الرقم الجديد = uuid جديد = صف خزينة جديد على السحابة (ده كان سبب تكرار «البنك الأهلي»).
+            let reuseId = null;
+            const lidN = Number(row.local_id);
+            if (isFinite(lidN) && lidN > 0 && !used[lidN] && !treasury.some((t) => Number(t.id) === lidN)) reuseId = lidN;
+            if (reuseId == null) {
+              const hit = treasury.find((t) => !used[t.id] && t.type !== "cash" && uuidKey && uuidFor(t.id) === uuidKey);
+              if (hit) prev = claim(hit);
+            }
+            if (!prev) { prev = { id: reuseId != null ? reuseId : takeNextId(), type: type, balance: null, openingBalance: 0, accountNo: "" }; changed = true; }
+          }
           if (uuidKey) takenUuid[uuidKey] = 1;
           // نرجّع الهوية للحمولة نفسها: كده «حفظ الضبط» بيكتب local_id والرقم الصح على السحابة
           if (Number(row.local_id) !== Number(prev.id)) { row.local_id = prev.id; changed = true; }
@@ -17482,7 +17494,7 @@ id: nextVoucherId(),
       place(banks, "banks", "bank");
       place(wallets, "wallets", "wallet");
       // 🟥 بناء 240 (F2): أي رقم اتصرف في الحلقة دي يدخل الأرضية (nextId آخر رقم مستعمل = nextId-1)
-      if (nextId > 1) bumpIdFloor("treasury", nextId - 1);
+      if (nextId != null && nextId > 1) bumpIdFloor("treasury", nextId - 1);
 
       treasury.forEach((t) => {
         if (used[t.id]) return;

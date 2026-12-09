@@ -28,7 +28,7 @@
     var tail = parts[parts.length - 1];
     if (!/^[0-9a-f]{12}$/.test(tail)) return null;
     var n = Number.parseInt(tail, 16);
-    if (!Number.isFinite(n) || n <= 0 || n > 1000000) return null;      // الأرقام العشوائية بتبقى ضخمة
+    if (!Number.isFinite(n) || n <= 0 || n > Number.MAX_SAFE_INTEGER) return null;      // 🛡 بناء 142: الأرقام من أرضية الأجهزة (≈998 مليون) لازم تتسترجع؛ الإثبات الحقيقي هو مطابقة detUuid تحت
     return detUuid(table, n) === id.toLowerCase() ? n : null;     // إثبات إن الرقم ده مصدر الـ id
   }
 
