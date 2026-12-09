@@ -32481,7 +32481,15 @@ const pwEye = document.getElementById("btnShowPass");
     }).catch((e) => {
       lst.innerHTML = "<p class=\"login-msg err\">" + esc(e.message || e) + "</p>";
     });
-  }
+  
+    /* 🧱 بناء 483/147: شاشة «حسابات شركتك» كانت بتسيب الشريط على «سجّل الدخول» واسم المستخدم فاضي
+       — نضبط الحالة على الواقع: متصل + اسم المستخدم وصلاحيته. */
+    try { setDbStatus("🟢 متصل بالسحابة"); } catch (e) { }
+    try {
+      const pMs = DATA.getProfile();
+      if (pMs) setUserInfo("👤 " + (pMs.full_name || DATA.email()) + " | الصلاحية: " + roleLabel(pMs));
+    } catch (e) { }
+}
   // بعد أي تعديل على حسابات الشركة: حدّث الشاشة المعروضة حاليًا
   // (شاشة «حسابات شركتك» أو تبويب «المستخدمون» داخل البرنامج).
   function refreshMemberViews() {
