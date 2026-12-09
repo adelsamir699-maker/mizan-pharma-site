@@ -33505,7 +33505,7 @@ const pwEye = document.getElementById("btnShowPass");
     const until = end ? daysUntil(end) : null;
     const dead = o.plan_status === "expired" || (until !== null && until < 0);
     const btns = '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' +
-      '<button class="btn small dark" type="button" onclick="event.stopPropagation();window.__licDl(this)" title="'+ LIC_NAME +' المكتبي 1.0.8 — ملف واحد جاهز">⬇️ النسخة المكتبية</button>' +
+      '<button class="btn small dark" type="button" onclick="event.stopPropagation();window.__licDl(this)" title="'+ LIC_NAME +' المكتبي 1.0.9 — مثبّت واحد">⬇️ النسخة المكتبية</button>' +
       '<button class="btn small blue" type="button" onclick="event.stopPropagation();window.__licCopy(\'' + orgId + '\')" title="انسخ رسالة التفعيل للعميل">📋 رسالة التفعيل</button>' +
       (o.protected ? "" : (dead
         ? '<button class="btn small teal" type="button" onclick="event.stopPropagation();window.__licRestore(\'' + orgId + '\')" title="إرجاع تاريخ الاشتراك المحفوظ">✅ إرجاع التفعيل</button>'
@@ -33525,29 +33525,30 @@ const pwEye = document.getElementById("btnShowPass");
   const LIC_PH = APP_TAG === "pharma";
   /* 🧩 بناء 424: الملف الكامل للنسخة المكتبية أكبر من حد جيت هب للملف الواحد، فبيتخزن جزئين
      على نفس الموقع، والزرار بيجيبهم ويجمعهم في المتصفح ويسلّم العميل ملف واحد جاهز. */
-  const LIC_DL_NAME = LIC_PH ? "MizanPharma-1.0.9-win-x64.zip" : "Mizan-1.0.9-win-x64.zip";
-    /* 2026-12-09: النسخة المكتبية 1.0.8 جاهزة (إصلاح الاستيراد + رسائل الرفض الظاهرة + نص الاستنى ٥ دقايق).
+  const LIC_DL_NAME = LIC_PH ? "MizanPharma-Setup.exe" : "MizanPharma-Setup.exe";
+    /* 2026-12-09: مثبّت النسخة المكتبية 1.0.9 (تسطيب بضغطة واحدة).
      أصل واحد في إصدار جيت هب العام، والرابط بيتبني من نفس الاسم. */
   const LIC_DL_PARTS = [
     "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/download/v1.0.9/" + LIC_DL_NAME
   ];
   function licDownloadDesktop(btn) {
+    /* المثبّت بينزل كرابط مباشر من إصدار جيت هب — مش fetch في الذاكرة (الملف 120 ميجا) */
     const old = btn ? btn.textContent : "";
-    if (btn) { btn.disabled = true; btn.textContent = "… جاري تجهيز الملف"; }
-    Promise.all(LIC_DL_PARTS.map(function (u) {
-      return fetch(u).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); });
-    })).then(function (parts) {
-      const blob = new Blob(parts, { type: "application/zip" });
-      const url = URL.createObjectURL(blob);
+    if (btn) { btn.disabled = true; btn.textContent = "… جاري بدء التنزيل"; }
+    try {
       const a = document.createElement("a");
-      a.href = url; a.download = LIC_DL_NAME;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      a.href = LIC_DL_PARTS[0];
+      a.download = LIC_DL_NAME;
+      a.rel = "noopener";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
       if (btn) { btn.disabled = false; btn.textContent = old; }
-    }).catch(function (e) {
+      try { toast("بدأ تنزيل " + LIC_DL_NAME + " — شغّله وكمّل التثبيت", "success"); } catch (e) { }
+    } catch (e) {
       if (btn) { btn.disabled = false; btn.textContent = old; }
-      alert("تعذّر تجهيز الملف: " + ((e && e.message) || e) + "\nجرّب تاني، أو جرّب تاني بعد شوية.");
-    });
+      alert("تعذّر بدء التنزيل: " + ((e && e.message) || e));
+    }
   }
   window.__licDl = licDownloadDesktop;
   const LIC_DL_URL = ""; /* مافيش ملف واحد مباشر — التحميل بيتجمع من الأجزاء */
