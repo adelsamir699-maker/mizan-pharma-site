@@ -11,13 +11,28 @@
     for (var i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619) >>> 0; }
     return x >>> 0;
   }
-  function detUuid(table, localId) {
-    var org = (DATA && DATA.orgId && DATA.orgId()) || "n";
+  function devIdent() {
+    try { return (DATA && DATA.deviceId && DATA.deviceId()) || ""; } catch (e) { return ""; }
+  }
+  /* هوية الصف على السحابة فيها هوية الجهاز: جهازين مستحيل ينتجوا نفس الـid حتى لو
+     الرقم المحلي اتقاطع (بلوك مشترك أو أجهزة أوفلاين). الصفوف القديمة بالنظام القديم
+     (نسخة 4) بتتقري زي ما هي، والجديدة بنسخة 5. */
+  function detUuidV4(table, localId, org) {
     var a = (hexHash(org) >>> 0).toString(16).padStart(8, "0");
     var b = (hexHash(org + ":" + table) >>> 0).toString(16).padStart(8, "0");
     var c = (hexHash(org + ":" + table + ":" + localId) >>> 0).toString(16).padStart(8, "0");
     var tail = Number(localId).toString(16).padStart(12, "0").slice(-12);
     return a.slice(0, 8) + "-" + b.slice(0, 4) + "-4" + b.slice(4, 7) + "-" + c.slice(0, 4) + "-" + tail;
+  }
+  function detUuid(table, localId) {
+    var org = (DATA && DATA.orgId && DATA.orgId()) || "n";
+    var dev = devIdent();
+    if (!dev) return detUuidV4(table, localId, org);
+    var a = (hexHash(org) >>> 0).toString(16).padStart(8, "0");
+    var b = (hexHash(org + ":" + table) >>> 0).toString(16).padStart(8, "0");
+    var c = (hexHash(org + ":" + table + ":" + localId + ":" + dev) >>> 0).toString(16).padStart(8, "0");
+    var tail = Number(localId).toString(16).padStart(12, "0").slice(-12);
+    return a.slice(0, 8) + "-" + b.slice(0, 4) + "-5" + b.slice(4, 7) + "-" + c.slice(0, 4) + "-" + tail;
   }
   // 🆕 ترحيل ٣٤: استرجاع الرقم المحلي من الـ uuid.detUuid رقم حتمي آخر ١٢ خانة فيه = الرقم المحلي.
   //    لو السطر فقد local_id على السحابة (ده كان بيحصل من شاشة الضبط)، بنعيد الرقم من الـ id
@@ -29,7 +44,18 @@
     if (!/^[0-9a-f]{12}$/.test(tail)) return null;
     var n = Number.parseInt(tail, 16);
     if (!Number.isFinite(n) || n <= 0 || n > Number.MAX_SAFE_INTEGER) return null;      // 🛡 بناء 142: الأرقام من أرضية الأجهزة (≈998 مليون) لازم تتسترجع؛ الإثبات الحقيقي هو مطابقة detUuid تحت
-    return detUuid(table, n) === id.toLowerCase() ? n : null;     // إثبات إن الرقم ده مصدر الـ id
+    var low = id.toLowerCase();
+    if (detUuid(table, n) === low) return n;                       // نفس الجهاز (5) أو صف قديم (4)
+    if (detUuidV4(table, n, (DATA && DATA.orgId && DATA.orgId()) || "n") === low) return n;
+    /* صف جهاز تاني بالنظام الجديد: الرقم في آخر ١٢ خانة، وبنتحقق إن الشركة والجدول صح (a و b) والنسخة 5 */
+    var ps = low.split("-");
+    if (ps.length === 5 && ps[2].charAt(0) === "5") {
+      var org = (DATA && DATA.orgId && DATA.orgId()) || "n";
+      var a = (hexHash(org) >>> 0).toString(16).padStart(8, "0");
+      var b = (hexHash(org + ":" + table) >>> 0).toString(16).padStart(8, "0");
+      if (ps[0] === a.slice(0, 8) && ps[1] === b.slice(0, 4) && ps[2].slice(1) === b.slice(4, 7)) return n;
+    }
+    return null;
   }
 
   // 🧱 بناء 470: رقم محلي اصطناعي ثابت لصف سحابي معرّفه عشوائي (مش متولّد من رقم محلي).

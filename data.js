@@ -488,6 +488,22 @@
 
   // الدخول ناجح ومفيش ملف/شركة لسه ⇒ الصفحة توري **شاشة رمز الدعوة** (`orgScreen`) —
   // ومافيش إنشاء شركة من هنا خالص من بناء 141 (القرار: «علشان محدش يعمل حسابات تجريبية»).
+  /* 🔢 رمز الجهاز من السيرفر أول دخول: بيتخزن في مفتاح مستقل عشان ما نلمسش إعدادات
+     الترقيم بتاعة الشركة (شركة الترقيم مقفول فيها تفضل مقفولة). لو النداء فشل (أوفلاين)
+     بنكمل من غير رمز والبرنامج بيستخدم نطاق مشتق من هوية الجهاز. */
+  function deviceCodeClaim(org) {
+    if (!org || !sb) return Promise.resolve(0);
+    var dev = deviceId();
+    return sb.rpc("mizan_device_code_claim", { p_org: org, p_device: dev }).then(function (r) {
+      if (r.error) return 0;
+      var code = Number(r.data) || 0;
+      if (code >= 1 && code <= 998) {
+        try { localStorage.setItem("mizan_devcode_v1:" + org, String(code)); } catch (e) { }
+        return code;
+      }
+      return 0;
+    }).catch(function () { return 0; });
+  }
   function loadProfile() {
     return sb.auth.getUser().then(function (gu) {
       if (gu.error || !gu.data.user) throw gu.error || new Error("لا يوجد مستخدم");
@@ -500,6 +516,7 @@
             if (o.error) throw o.error;
             orgRow = o.data || null;
             try { saveOfflineCtx(); } catch (e) { }
+            try { deviceCodeClaim(orgRow && orgRow.id); } catch (e) { }
             return orgRow;
           });
         }
@@ -1551,6 +1568,7 @@ function changeMyPassword(oldPass, newPass) {
       orgResetMemberPassword: orgResetMemberPassword,
     presenceHeartbeat: presenceHeartbeat,
     presenceOnline: presenceOnline,
+    deviceCodeClaim: deviceCodeClaim,
     clientSett: clientSett,
     saveClientSett: saveClientSett,
     clientExport: clientExport,

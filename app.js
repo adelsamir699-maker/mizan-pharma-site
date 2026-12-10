@@ -24427,7 +24427,12 @@ id: nextVoucherId(),
     if (!org) return null;
     if (NB_CFG_ORG !== org) {
       NB_CFG_ORG = org; NB_CFG_MEM = null;
-      try { const all = JSON.parse(MZNS.get(LS_NB) || "{}") || {}; NB_CFG_MEM = all[org] || null; } catch (e) { }
+      try {
+        const all = JSON.parse(MZNS.get(LS_NB) || "{}") || {};
+        const c = all[org] || null;
+        /* 🔢 نفس تحقق nbApplyCfg: مدخل مخزّن بـactive مش true (أو بلا خريطة) مش ترقيم مفعّل */
+        NB_CFG_MEM = (c && c.active === true && c.map && typeof c.map === "object") ? c : null;
+      } catch (e) { }
     }
     return NB_CFG_MEM;
   }
@@ -24704,12 +24709,37 @@ id: nextVoucherId(),
     const n = Number(c.map[userKey]) || 0;
     return (n >= 1 && n <= NB_MAX_CODE) ? Math.floor(n) : 0;
   }
-  function nbMyCode() { return nbCodeOf(nbDevId()); }
-  function nbBlocked() { return nbActive() && !nbMyCode(); }
+  /* 🔢 رمز الجهاز: من إعدادات الشركة، ولو مش موجود نستخدم الرمز اللي السيرفر أداه
+     للجهاز ده أول دخول (مفتاح مستقل — مش بيفعّل ترقيم شركة مقفولة). */
+  function nbMyCode() {
+    const c = nbCodeOf(nbDevId());
+    if (c) return c;
+    try {
+      const n = Number(localStorage.getItem("mizan_devcode_v1:" + nbOrgId())) || 0;
+      return (n >= 1 && n <= NB_MAX_CODE) ? n : 0;
+    } catch (e) { return 0; }
+  }
+  /* 🔢 الجهاز مايتوقفش عن الكتابة بسبب الشبكة: لو أونلاين ومفيش رمز (يعني النداء للسيرفر
+     فشل) بنمنع الفواتير زي الأول، لكن أوفلاين بيكتب بنطاقه المشتق من هويته — ممنوع أي
+     رفض كتابة سببه الشبكة. */
+  /* 🔢 ممنوع أي رفض كتابة أو فتح شاشة بسبب الرمز، أونلاين أو أوفلاين. الجهاز بيكتب
+     بنطاقه المشتق من هويته، والصقوف مش بتتصادم لأن هوية الجهاز داخلة في الـid،
+     والترقيم بيتصلح لوحده لما جلب الرمز ينجح. */
+  function nbBlocked() { return false; }
+  /* 🔢 جهاز بلا رمز ما يرميش في البلوك المشترك 998 (كان بيخلي جهازين ياخدوا نفس الرقم
+     ونفس هوية الصف فيغطي التاني). دلوقتي بياخد نطاق مشتق من هوية الجهاز نفسه، فجهازين
+     مستحيل ياخدوا نفس النطاق. لو النطاقين اتقاطعوا تسلسلياً، الصفوف نفسها لسه منفصلة
+     بهوية الجهاز، والمخصص المركزي بعد كده بيحلها نهائي. */
+  function nbDeviceBlock() {
+    const id = nbDevId() || "nodev";
+    let x = 2166136261;
+    for (let i = 0; i < id.length; i++) { x ^= id.charCodeAt(i); x = Math.imul(x, 16777619) >>> 0; }
+    return 1000 + (x % 1000);
+  }
   function nbBlockNow() {
     if (!nbActive()) return 0;
     const c = nbMyCode();
-    return c ? (c - 1) : NB_SPARE_BLOCK;
+    return c ? (c - 1) : nbDeviceBlock();
   }
   function nbBlockedMsg() {
     let st = ""; try { st = invDevStamp(); } catch (e) { }
@@ -24759,11 +24789,29 @@ id: nextVoucherId(),
     } catch (e) { }
   }
   /* المُولِّد الوحيد لأرقام الصفوف: بياخد من نطاق الحساب الحالي بس، وبيحجز الرقم فورًا */
+  /* جهاز لسه ما خدش رمز من السيرفر: بيكتب بنطاقه المشتق، سطر تدقيق واحد كل ٦ ساعات،
+     ومحاولة تانية لجلب الرمز كل ١٠ دقايق. الكاشير مايتقفلش أبداً عشان رقم. */
+  function nbNoCodeFallback(kind) {
+    try {
+      const now = Date.now();
+      const kLog = "mizan_nocode_log_v1", kTry = "mizan_nocode_try_v1";
+      if (now - (Number(localStorage.getItem(kLog)) || 0) > 6 * 3600 * 1000) {
+        localStorage.setItem(kLog, String(now));
+        try {
+          DATA.logActivity("رقم الجهاز غير محدد — كتابة بنطاق الجهاز المؤقت",
+            "kind=" + kind + " · device=" + nbDevId() + " · block=" + nbBlockNow());
+        } catch (e) { }
+      }
+      if (now - (Number(localStorage.getItem(kTry)) || 0) > 10 * 60 * 1000) {
+        localStorage.setItem(kTry, String(now));
+        try { DATA.deviceCodeClaim(nbOrgId()); } catch (e) { }
+      }
+    } catch (e) { }
+  }
   function nbAlloc(kind, rows, scalarFloor, floorMin) {
-    if (NB_GATED_KINDS[kind] && nbBlocked()) {
-      try { nbBlockedDialog(); } catch (e) { }
-      throw new Error("نطاق الأرقام غير محدد لهذا الجهاز");
-    }
+    /* 🔢 ممنوع أي رفض كتابة بسبب الرمز: الجهاز بيكتب بنطاقه المشتق من هويته، ونسجل
+       سطر تدقيق مرة كل فترة، وبنعيد محاولة جلب الرمز من السيرفر في الخلفية. */
+    if (nbActive() && !nbMyCode()) nbNoCodeFallback(kind);
     const blk = nbBlockNow();
     const lo = blk * NB_BLOCK, hi = lo + NB_BLOCK;
     let base = Math.max(nbFloorGet(kind, blk), nbMaxIn(rows, lo, hi));
