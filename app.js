@@ -17512,6 +17512,21 @@ id: nextVoucherId(),
   }
 
   function renderTreasury() {
+    try {
+      const lb = document.getElementById("btnLinkTreasuryAccs");
+      if (lb) {
+        const n = (typeof treasuryUnlinkedAll === "function") ? treasuryUnlinkedAll().length : 0;
+        lb.hidden = !n;
+        lb.textContent = "🔗 ربط الحسابات غير المربوطة (" + n + ")";
+      }
+      const sb = document.getElementById("btnSettleTreasury");
+      if (sb) {
+        const nu = (typeof treasuryUnsettledBoxes === "function") ? treasuryUnsettledBoxes().length : 0;
+        sb.hidden = !nu;
+        sb.textContent = "🧾 تسوية افتتاحية للصناديق بلا قيد (" + nu + ")";
+      }
+      if (typeof treasuryReconOnce === "function") treasuryReconOnce();
+    } catch (e) { }
     const tbody = $("#dgvTreasury tbody");
     tbody.innerHTML = "";
     // 🚫 بناء 226: الأرصدة السالبة القديمة **تُترك كما هي** (قرار المالك) — تنبيه واضح بس.
@@ -17527,8 +17542,11 @@ id: nextVoucherId(),
     }
     const q = normalizeAr($("#txtTreSearch").value);
     const totals = treasuryAmounts();
+    /* 🗑️ صندوق محذوف مايتعرضش كأنه فلوس موجودة — التقارير كلها بتستثنيه، فبيبان برصيد
+       في الخزينة ومش في الدفاتر. بيتعرض سطر باسمه ومبلغه وزرار «حوّل رصيده لصندوق». */
     treasury
       .filter((t) => {
+        if (t.deleted) return false;
         if (!q) return true;
         return normalizeAr(t.name).includes(q) || normalizeAr(t.accountNo || "").includes(q);
       })
@@ -17556,6 +17574,26 @@ id: nextVoucherId(),
         amtTd(0, "in") + amtTd(0, "out") + '<td></td>';
       tbody.appendChild(trU);
     }
+    /* 🗑️ صندوق محذوف وعليه فلوس: بيتعرض بسطر باسمه ومبلغه وزرار «حوّل رصيده لصندوق»
+       — الرصيد ما يختفيش من أي شاشة، والحذف يبقى سليم بعد التحويل. */
+    try {
+      const delBoxes = (treasury || []).filter((t) => t && t.deleted);
+      delBoxes.forEach((t) => {
+        const bal = round2(Number(t.balance) || 0);
+        const trD = document.createElement("tr");
+        if (Math.abs(bal) < 0.005) {
+          trD.innerHTML = '<td hidden></td><td colspan="7" style="color:#999;font-size:12px">🗑️ صندوق محذوف: ' +
+            esc(t.name || "") + ' — رصيده صفر، مش مؤثر على أي رقم</td>';
+        } else {
+          trD.innerHTML = '<td hidden></td><td style="color:#8a6d3b">🗑️ ' + esc(t.name || "") + '</td>' +
+            '<td style="color:#8a6d3b">محذوف وعليه رصيد</td><td>—</td>' +
+            '<td class="balance-debit">' + fmt(bal) + ' ج.م</td>' +
+            '<td colspan="2" style="color:#8a6d3b;font-size:12px">مش بيتحسب في الخزينة ولا المركز المالي — حوّل رصيده الأول</td>' +
+            '<td><button class="btn" type="button" data-movedel="' + t.id + '">↪️ حوّل رصيده لصندوق</button></td>';
+        }
+        tbody.appendChild(trD);
+      });
+    } catch (e) { }
   }
 
   /* ================== 🧾 بناء 190 — تبويب الشيكات (رسم + ربط) ================== */
@@ -26998,7 +27036,7 @@ id: nextVoucherId(),
     let total = 0;
     (treasury || []).forEach((t) => {
       if (!t || t.deleted) return;
-      const kind = t.type || "cash";
+      const kind = treasuryLineKind(t.type || "cash");
       if (kind !== type) return;
       const a = accForTreasuryAcc(t);
       if (!a || seen[Number(a.id)]) return;   // إنستا باي والبنك نفس الحساب ⇒ عد مرة واحدة
@@ -27033,6 +27071,271 @@ id: nextVoucherId(),
   function cashUnlinkedRows(type) {
     return cashUnlinkedAccounts(type).map(function (x) { return [(x.a.nameAr || "") + " (" + (x.a.code || "") + ") — رصيد غير مربوط بخزينة", x.v]; });
   }
+
+  /* ==== نقل شغل الخزينة من ميزان (بناء 513–521): ربط الحسابات، تقرير المراجعة،
+     سطر «بلا قيد» وزرار التسوية، سطر الصندوق المحذوف وزرار تحويل رصيده. ==== */
+  function treasuryLineKind(kind) {
+    const k = String(kind || "cash");
+    return (k === "bank" || k === "instapay") ? "bank" : k;
+  }
+  function treasuryBoxGap(t) {
+    if (!t || t.deleted) return 0;
+    const stored = bsRound(Number(t.balance || 0));
+    if (!stored) return 0;
+    const hasTacc = (journalEntries || []).some(function (j) {
+      return j && String(j.refId || "") === "TACC:" + t.id;
+    });
+    if (hasTacc) return 0;
+    return treasuryLedgerOf(t) === 0 ? stored : 0;
+  }
+  function treasuryBoxUnsettled(t) {
+    return treasuryBoxGap(t) > 0;
+  }
+  function treasuryUnsettledBoxes() {
+    const out = [];
+    (treasury || []).forEach(function (t) {
+      const gap = treasuryBoxGap(t);
+      if (!gap) return;
+      out.push({ t: t, stored: bsRound(Number(t.balance || 0)), ledger: treasuryLedgerOf(t), gap: gap });
+    });
+    return out;
+  }
+  function treasuryUnsettledRows(type) {
+    return treasuryUnsettledBoxes().filter(function (x) { return treasuryLineKind(x.t.type) === type; })
+      .map(function (x) {
+        return ["في الصندوق ومش في الدليل — " + (x.t.name || "صندوق") + " (محتاج تسوية افتتاحية)", x.gap];
+      });
+  }
+  function treasurySettleBox(id, silent) {
+    const t = (treasury || []).find(function (x) { return x && Number(x.id) === Number(id); });
+    if (!t) return { ok: false, reason: "missing" };
+    if (!treasuryBoxUnsettled(t)) return { ok: false, reason: "settled" };
+    if (!treasurySubOn()) return { ok: false, reason: "suboff" };
+    if (String(t.accountCode || "").trim()) return { ok: false, reason: "linked" };
+    const amt = treasuryBoxGap(t);
+    const stored = bsRound(Number(t.balance || 0));
+    const before = treasuryLedgerOf(t);
+    /* المبلغ الحالي لقيد التسوية (لو موجود) + الفرق ⇒ الدليل يقفل على الرصيد المخزّن بالحرف */
+    let curTacc = 0, subAcc = null;
+    try { subAcc = ensureTreasuryAcc(t); } catch (e) { subAcc = null; }
+    (journalEntries || []).forEach(function (jj) {
+      if (!jj || String(jj.refId || "") !== "TACC:" + t.id) return;
+      (jj.lines || []).forEach(function (l) {
+        if (!subAcc || Number(l.accountId) !== Number(subAcc.id)) return;
+        curTacc += (Number(l.debit || 0) - Number(l.credit || 0));
+      });
+    });
+    curTacc = round2(curTacc);
+    t.openingBalance = round2(curTacc + amt);
+    let j = null;
+    try { j = syncTreasuryOpeningEntry(t); } catch (e) { j = null; }
+    saveTreasury();
+    try { recalculateTreasuryBalances(); } catch (e) { }
+    const after = treasuryLedgerOf(t);
+    addActivity("تسوية افتتاحية لصندوق",
+      "الصندوق «" + (t.name || "") + "» رصيده المخزّن " + stored.toFixed(2) + " ودليله كان " + before.toFixed(2) + " — فرق " + amt.toFixed(2) + " بلا قيد. " +
+      "اترحّل قيد «تسوية افتتاحية» بمرجع TACC:" + t.id + " بنفس المبلغ" + (j && j.number ? " (" + j.number + ")" : "") +
+      "، ورصيد الدليل بقى " + after.toFixed(2) + ". مفيش أي رقم اتغيّر صامت.");
+    if (!silent) {
+      toast("اتعمل قيد التسوية الافتتاحية " + amt.toFixed(2) + " ج.م للصندوق «" + (t.name || "") + "».", "success");
+      try { renderTreasury(); } catch (e) { }
+    }
+    return { ok: true, amount: amt, journal: j };
+  }
+  function openTransferFromDeleted(boxId) {
+    const t = (treasury || []).find(function (x) { return x && Number(x.id) === Number(boxId); });
+    if (!t) return;
+    const amt = round2(Number(t.balance) || 0);
+    const live = (treasury || []).filter(function (x) { return x && !x.deleted && Number(x.id) !== Number(t.id); });
+    if (!live.length) { toast("مفيش صندوق حي تحوّل له — أضف صندوق الأول.", "warning"); return; }
+    try { openTransferEntry(); } catch (e) { toast("مش قادر أفتح شاشة التحويل.", "warning"); return; }
+    const fromSel = $("#trAccFrom"), toSel = $("#trAccTo");
+    if (fromSel) { fromSel.value = String(t.id); try { fromSel.dispatchEvent(new Event("change")); } catch (e) { } }
+    if (toSel) { toSel.value = String(live[0].id); try { toSel.dispatchEvent(new Event("change")); } catch (e) { } }
+    if ($("#trAmount")) $("#trAmount").value = amt.toFixed(2);
+    toast("حوّل " + amt.toFixed(2) + " ج.م من الصندوق المحذوف «" + (t.name || "") + "» لصندوق حي، وبعد التحويل الحذف يبقى سليم.", "info");
+  }
+  function openTreasurySettleDialog() {
+    const rows = treasuryUnsettledBoxes();
+    if (!rows.length) { toast("مفيش صناديق برصيد مخزّن بلا قيد — كل رصيد وراه قيد.", "info"); return; }
+    if (!treasurySubOn()) { toast("ترحيل قيد التسوية محتاج حساب فرعي لكل صندوق (مفتاح الحسابات الفرعية مقفول).", "warning"); return; }
+    const old = document.getElementById("mzSettleTreasuryModal"); if (old) old.remove();
+    const wrap = document.createElement("div");
+    wrap.id = "mzSettleTreasuryModal";
+    wrap.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px";
+    const box = document.createElement("div");
+    box.style.cssText = "background:#fff;color:#111;max-width:760px;width:100%;max-height:86vh;overflow:auto;border-radius:14px;padding:18px;font-family:inherit";
+    const typeName = { cash: "صناديق نقدية", bank: "بنوك", wallet: "محافظ", instapay: "إنستا باي" };
+    box.innerHTML = "<h3 style='margin:0 0 6px'>🧾 تسوية افتتاحية للصناديق بلا قيد</h3>" +
+      "<p style='margin:0 0 12px;font-size:13px;line-height:1.7'>الصناديق دي رصيدها متسجل في البرنامج بس مالوش أي قيد في دليل الحسابات — يعني فلوس بتظهر في الخزينة ومش موجودة في الدفاتر. التسوية بترحّل قيد ظاهر بالمبلغ ده (مدين حساب الصندوق / دائن حساب افتتاحي في حقوق الملكية) وبتتسجل في سجل التدقيق.</p>";
+    rows.forEach(function (r) {
+      const row = document.createElement("div");
+      row.style.cssText = "border:1px solid #e3e3e3;border-radius:10px;padding:10px;margin:0 0 10px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap";
+      row.innerHTML = "<div><b>" + (r.t.name || "") + "</b> — " + (typeName[r.t.type || "cash"] || "") +
+        "<div style='font-size:12px;color:#555'>الرصيد المخزّن " + r.stored.toFixed(2) + " · رصيد الدليل " + treasuryLedgerOf(r.t).toFixed(2) + "</div></div>" +
+        "<button data-settle='" + r.t.id + "' style='padding:7px 14px;border-radius:8px;border:0;background:#166534;color:#fff;cursor:pointer'>تسوية افتتاحية</button>";
+      box.appendChild(row);
+    });
+    const foot = document.createElement("div");
+    foot.style.cssText = "display:flex;gap:8px;justify-content:space-between;margin-top:6px";
+    foot.innerHTML = "<button id='mzSettleAll' style='padding:8px 16px;border-radius:8px;border:0;background:#0b5cab;color:#fff;cursor:pointer'>تسوية الكل</button>" +
+      "<button id='mzSettleClose' style='padding:8px 16px;border-radius:8px;border:1px solid #ccc;background:#f5f5f5;cursor:pointer'>إغلاق</button>";
+    box.appendChild(foot);
+    wrap.appendChild(box);
+    document.body.appendChild(wrap);
+    wrap.addEventListener("click", function (ev) {
+      const b = ev.target.closest("[data-settle]");
+      if (b) {
+        const res = treasurySettleBox(b.getAttribute("data-settle"));
+        if (res && res.ok) { b.disabled = true; b.textContent = "تمت"; b.style.background = "#888"; }
+        return;
+      }
+      if (ev.target.id === "mzSettleClose") { wrap.remove(); return; }
+      if (ev.target.id === "mzSettleAll") {
+        if (!window.confirm("ترحيل قيد تسوية افتتاحية لكل صندوق رصيده بلا قيد؟")) return;
+        let n = 0;
+        treasuryUnsettledBoxes().slice().forEach(function (x) {
+          const res = treasurySettleBox(x.t.id, true);
+          if (res && res.ok) n++;
+        });
+        wrap.remove();
+        try { renderTreasury(); } catch (e) { }
+        toast("اتعملت تسوية " + n + " صندوق — القيود ظاهرة في الدليل وسجل التدقيق.", "success");
+      }
+    });
+  }
+  function treasuryLedgerOf(t) {
+    const a = accForTreasuryAcc(t);
+    return a ? bsRound(bsLedgerValue(a)) : 0;
+  }
+  function treasuryReconRows() {
+    const out = [];
+    (treasury || []).forEach(function (t) {
+      if (!t || t.deleted) return;
+      const stored = bsRound(Number(t.balance || 0));
+      const ledger = treasuryLedgerOf(t);
+      const diff = bsRound(ledger - stored);
+      if (diff !== 0) out.push({ t: t, stored: stored, ledger: ledger, diff: diff });
+    });
+    return out;
+  }
+  function treasuryReconOnce() {
+    try {
+      const org = (typeof DATA !== "undefined" && DATA.orgId) ? String(DATA.orgId() || "noorg") : "noorg";
+      const key = "mizan_treasury_recon_v1:" + org;
+      if (localStorage.getItem(key)) return;
+      const rows = treasuryReconRows();
+      localStorage.setItem(key, JSON.stringify({ at: new Date().toISOString(), n: rows.length }));
+      if (!rows.length) return;
+      const total = rows.reduce(function (m, r) { return m + r.diff; }, 0);
+      addActivity("مراجعة أرصدة الخزائن بعد التحديث",
+        rows.length + " صندوق رقمه المخزّن مختلف عن دليل حسابه، مجموع الفروق " + bsRound(total).toFixed(2) +
+        ". العرض بقى من الدليل، ومفيش أي قيد أو رصيد اتغيّر.");
+      openTreasuryReconDialog(rows);
+    } catch (e) { }
+  }
+  function treasuryAccClaimedBy(code) {
+    const c = String(code || "").trim();
+    if (!c) return null;
+    return (treasury || []).find(function (t) {
+      return t && !t.deleted && String(t.accountCode || "").trim() === c;
+    }) || null;
+  }
+  function treasuryBoxValue(t) {
+    const a = accForTreasuryAcc(t);
+    return a ? bsRound(bsLedgerValue(a)) : 0;
+  }
+  function treasuryLinkPreview(accId, boxId) {
+    const a = (accounts || []).find(function (x) { return x && Number(x.id) === Number(accId); });
+    const t = (treasury || []).find(function (x) { return x && Number(x.id) === Number(boxId); });
+    if (!a || !t) return null;
+    const accVal = bsRound(bsLedgerValue(a));
+    const boxVal = treasuryBoxValue(t);
+    return { acc: a, box: t, accVal: accVal, boxVal: boxVal, diff: bsRound(accVal - boxVal) };
+  }
+  function treasuryLinkAcc(accId, boxId, force) {
+    const p = treasuryLinkPreview(accId, boxId);
+    if (!p) return { ok: false, reason: "missing" };
+    const code = String(p.acc.code || "").trim();
+    const claim = treasuryAccClaimedBy(code);
+    if (claim && Number(claim.id) !== Number(boxId)) {
+      toast("الحساب " + code + " مربوط بالفعل بصندوق «" + claim.name + "» — ما ينفعش يتربط بصندوق تاني.", "warning");
+      return { ok: false, reason: "claimed" };
+    }
+    if (String(p.box.accountCode || "").trim() && String(p.box.accountCode).trim() !== code) {
+      toast("الصندوق «" + p.box.name + "» مربوط بالفعل بالحساب " + p.box.accountCode + " — افصل الربط القديم الأول.", "warning");
+      return { ok: false, reason: "box_linked" };
+    }
+    if (p.diff !== 0 && !force) return { ok: false, reason: "differs", preview: p };
+    p.box.accountCode = code;
+    saveTreasury();
+    addActivity("ربط حساب بخزينة",
+      "الحساب " + code + " (" + (p.acc.nameAr || "") + ") اتربط بصندوق «" + p.box.name + "». " +
+      "رصيد الحساب " + p.accVal.toFixed(2) + "، رصيد الصندوق قبل الربط " + p.boxVal.toFixed(2) +
+      "، الفرق " + p.diff.toFixed(2) + (p.diff !== 0 ? " (اتسجل كتصحيح، مفيش أي حركة أرصدة ولا قيود)" : "") + ".");
+    try { if (typeof renderTreasury === "function") renderTreasury(); } catch (e) { }
+    return { ok: true, preview: p };
+  }
+  function treasuryUnlinkedAll() {
+    const out = [];
+    ["cash", "bank", "wallet"].forEach(function (ty) {
+      cashUnlinkedAccounts(ty).forEach(function (x) { out.push({ type: ty, a: x.a, v: x.v }); });
+    });
+    return out;
+  }
+  function openTreasuryLinkDialog() {
+    const rows = treasuryUnlinkedAll();
+    if (!rows.length) { toast("مفيش حسابات نقدية غير مربوطة — كل حساب نقدي مربوط بصندوقه.", "info"); return; }
+    const old = document.getElementById("mzLinkTreasuryModal"); if (old) old.remove();
+    const wrap = document.createElement("div");
+    wrap.id = "mzLinkTreasuryModal";
+    wrap.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px";
+    const box = document.createElement("div");
+    box.style.cssText = "background:#fff;color:#111;max-width:760px;width:100%;max-height:86vh;overflow:auto;border-radius:14px;padding:18px;font-family:inherit";
+    const typeName = { cash: "صناديق نقدية", bank: "بنوك", wallet: "محافظ" };
+    box.innerHTML = "<h3 style='margin:0 0 6px'>🔗 ربط الحسابات النقدية غير المربوطة</h3>" +
+      "<p style='margin:0 0 12px;font-size:13px;line-height:1.7'>الربط ما بيغيّرش أي رصيد ولا أي قيد — الصندوق بس يبدأ يقرأ رصيد الحساب ده، والسطر المنفصل يختفي. لو الفرق مش صفر، الربط بيتسجل كتصحيح في سجل التدقيق.</p>";
+    rows.forEach(function (r) {
+      const boxes = (treasury || []).filter(function (t) { return t && !t.deleted && (t.type || "cash") === r.type && !t.system; });
+      const row = document.createElement("div");
+      row.style.cssText = "border:1px solid #e3e3e3;border-radius:10px;padding:10px;margin:0 0 10px";
+      const opts = boxes.map(function (t) {
+        const pv = treasuryLinkPreview(r.a.id, t.id);
+        return "<option value='" + t.id + "'>" + (t.name || "") + " — رصيده " + (pv ? pv.boxVal.toFixed(2) : "0.00") + "</option>";
+      }).join("");
+      row.innerHTML = "<div style='font-weight:600;margin-bottom:6px'>" + (r.a.nameAr || "") + " (" + (r.a.code || "") + ") — " + (typeName[r.type] || "") + " — رصيد " + Number(r.v || 0).toFixed(2) + "</div>" +
+        (boxes.length ? "<div style='display:flex;gap:8px;align-items:center;flex-wrap:wrap'><select data-acc='" + r.a.id + "' style='padding:6px;border-radius:8px;border:1px solid #ccc'>" + opts + "</select>" +
+          "<button data-link='" + r.a.id + "' style='padding:6px 12px;border-radius:8px;border:0;background:#166534;color:#fff;cursor:pointer'>ربط</button>" +
+          "<span style='font-size:12px;color:#555'>الربط بدون أي حركة أرصدة</span></div>"
+          : "<div style='font-size:12px;color:#a00'>مفيش صندوق من النوع ده — ضيف صندوق الأول.</div>");
+      box.appendChild(row);
+    });
+    const close = document.createElement("button");
+    close.textContent = "إغلاق";
+    close.style.cssText = "padding:8px 16px;border-radius:8px;border:1px solid #ccc;background:#f5f5f5;cursor:pointer";
+    close.onclick = function () { wrap.remove(); };
+    box.appendChild(close);
+    wrap.appendChild(box);
+    document.body.appendChild(wrap);
+    wrap.addEventListener("click", function (ev) {
+      const b = ev.target.closest("[data-link]");
+      if (!b) return;
+      const accId = b.getAttribute("data-link");
+      const sel = box.querySelector("select[data-acc='" + accId + "']");
+      if (!sel) return;
+      let res = treasuryLinkAcc(accId, sel.value, false);
+      if (res && res.reason === "differs") {
+        const p = res.preview;
+        const msg = "ربط الحساب " + p.acc.code + " بالصندوق «" + p.box.name + "» هيغيّر الرقم المعروض:\n" +
+          "رصيد الحساب: " + p.accVal.toFixed(2) + "\nرصيد الصندوق قبل الربط: " + p.boxVal.toFixed(2) + "\nالفرق: " + p.diff.toFixed(2) +
+          "\n\nمفيش أي حركة أرصدة ولا قيود — الربط بس بيخلي الصندوق يقرأ رصيد الحساب. تسجلها كتصحيح؟";
+        if (window.confirm(msg)) res = treasuryLinkAcc(accId, sel.value, true);
+        else return;
+      }
+      if (res && res.ok) { wrap.remove(); toast("اتربط الحساب بالصندوق. مفيش أي حركة أرصدة أو قيود.", "success"); }
+    });
+  }
+
   /* 🆕 بناء 392: حركة على حساب تجميعي (أب/مجموعة) ما بتوصلش لإجمالي مجموعتها.
      بتظهر كسطر تحذيري فقط، وبدون أي تأثير على أي إجمالي أو ربح أو حقوق ملكية. */
   function bsGroupAccountWarnings() {
@@ -27432,6 +27735,7 @@ id: nextVoucherId(),
           key: "cur", title: "💵 أصول متداولة", short: "الأصول المتداولة",
           rows: [["الصناديق النقدية", cash], ["البنوك والحسابات البنكية", bank], ["المحافظ الإلكترونية", wallet]]
             .concat(cashUnlinkedRows("cash")).concat(cashUnlinkedRows("bank")).concat(cashUnlinkedRows("wallet"))
+            .concat(treasuryUnsettledRows("cash")).concat(treasuryUnsettledRows("bank")).concat(treasuryUnsettledRows("wallet"))
             .concat([["المخزون (بالتكلفة المرجحة)", invValue], ["مديونيات العملاء", custDebts],
               ["شيكات تحت التحصيل (أوراق قبض)", kChecks],
               ["ضريبة القيمة المضافة المستحقة لك عند مصلحة الضرائب", Math.max(-(taxLiability || 0), 0)]])
@@ -31693,6 +31997,15 @@ id: nextVoucherId(),
     $("#btnIncEntry").addEventListener("click", () => openSimpleEntry("income"));
     $("#btnTransferEntry").addEventListener("click", openTransferEntry);
     if ($("#btnTreTransfer")) $("#btnTreTransfer").addEventListener("click", openTransferEntry);
+    const btnLinkAccs = $("#btnLinkTreasuryAccs");
+    if (btnLinkAccs) btnLinkAccs.addEventListener("click", () => openTreasuryLinkDialog());
+    const btnSettleTre = $("#btnSettleTreasury");
+    if (btnSettleTre) btnSettleTre.addEventListener("click", () => openTreasurySettleDialog());
+    const treTbody = $("#dgvTreasury tbody");
+    if (treTbody) treTbody.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-movedel]");
+      if (b) openTransferFromDeleted(b.getAttribute("data-movedel"));
+    });
     // 🆕 بناء 159: أزرار «إيداع/سحب أصحاب المؤسسة» — قيد محاسبي أوتوماتيك لغير المحاسب
     $("#btnOwnerDeposit").addEventListener("click", () => openOwnerEntry("deposit"));
     $("#btnOwnerWithdraw").addEventListener("click", () => openOwnerEntry("withdraw"));
