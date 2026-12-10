@@ -32809,6 +32809,133 @@ const pwEye = document.getElementById("btnShowPass");
      يتشال من الكاش مع تحذير ظاهر — ما فيش إعادة نشر صامتة.
      🧱 بناء 22: لو الكود نفسه مستخدم لحساب تاني على السحابة، الصف القديم
      يتشال من الطابور والكاش كمان (بدل ما يتكرر الرفع ويرجع 409 للأبد). */
+  /* 🧱 بناء 151: سحابة فارما بتقبل كود مكرر، فالتكرار ممكن يبقى على السحابة نفسها.
+     الدالة دي بتدمج الصفوف المكررة في صف واحد: الرصيد مجموع، سطور القيود على السحابة
+     بتتحول لمعرّف الصف الباقي، والصف التاني بيتشال من السحابة والجهاز. قبل أي لمس
+     بتتكتب نسخة أمان كاملة، وكل تحويل بيتسجل في سجل دائم بالمفتاح (صف مسقوط>صف باقي)
+     فمستحيل يتنفذ مرتين. */
+  let pharmaDupSweepBusy = false;
+  function pharmaDupLedgerKey() {
+    let o = "";
+    try { o = String((DATA.orgId && DATA.orgId()) || ""); } catch (e) { o = ""; }
+    return "pharma_dupmerge_v1:" + (o || "noorg");
+  }
+  function pharmaDupLedgerLoad() {
+    try { return JSON.parse(localStorage.getItem(pharmaDupLedgerKey()) || "{}") || {}; } catch (e) { return {}; }
+  }
+  function pharmaDupLedgerSave(o) {
+    try { localStorage.setItem(pharmaDupLedgerKey(), JSON.stringify(o)); } catch (e) { }
+  }
+  function pharmaDupBackupKey() {
+    let o = "";
+    try { o = String((DATA.orgId && DATA.orgId()) || ""); } catch (e) { o = ""; }
+    return "pharma_dupmerge_backup:" + (o || "noorg");
+  }
+  function pharmaDupSnapshot() {
+    try {
+      localStorage.setItem(pharmaDupBackupKey(), JSON.stringify({
+        at: new Date().toISOString(), accounts: accounts || [], journal: journalEntries || []
+      }));
+    } catch (e) { }
+  }
+  function pharmaDupRestore() {
+    try {
+      const raw = localStorage.getItem(pharmaDupBackupKey());
+      if (!raw) return "مفيش نسخة محفوظة";
+      const pack = JSON.parse(raw);
+      if (Array.isArray(pack.accounts)) accounts = pack.accounts;
+      if (Array.isArray(pack.journal)) journalEntries = pack.journal;
+      try { localStorage.removeItem(pharmaDupLedgerKey()); } catch (e) { }
+      try { saveAccounts(); } catch (e) { }
+      try { persistJournal(); } catch (e) { }
+      try { if (typeof renderAccounts === "function") renderAccounts(); } catch (e) { }
+      try { addActivity("رجوع لنسخة ما قبل الدمج", "اترجعت النسخة المحفوظة بتاريخ " + pack.at); } catch (e) { }
+      return "تم الرجوع للنسخة " + pack.at;
+    } catch (e) { return "فشل: " + String((e && e.message) || e); }
+  }
+  try { window.PHARMA_DUPMERGE_RESTORE = pharmaDupRestore; } catch (e) { }
+  function pharmaCloudDupSweep() {
+    if (pharmaDupSweepBusy) return Promise.resolve(0);
+    let client = null;
+    try { client = DATA.client ? DATA.client() : null; } catch (e) { client = null; }
+    if (!client || !DATA.orgId || !DATA.orgId()) return Promise.resolve(0);
+    const groups = {};
+    (accounts || []).forEach(function (a) {
+      const c = String((a && a.code) || "").trim();
+      if (!c) return;
+      (groups[c] = groups[c] || []).push(a);
+    });
+    const work = [];
+    Object.keys(groups).forEach(function (c) {
+      if (groups[c].length > 1) {
+        work.push({ code: c, rows: groups[c].slice().sort(function (x, y) { return Number(x.id) - Number(y.id); }) });
+      }
+    });
+    if (!work.length) return Promise.resolve(0);
+    pharmaDupSnapshot();
+    const org = String(DATA.orgId());
+    const led = pharmaDupLedgerLoad();
+    let moved = 0, removedRows = 0;
+    pharmaDupSweepBusy = true;
+    let chain = Promise.resolve();
+    work.forEach(function (w) {
+      const keep = w.rows[0];
+      const keepId = Number(keep.id);
+      w.rows.slice(1).forEach(function (loser) {
+        const loserId = Number(loser.id);
+        const amount = Number(loser.openingBalance || 0);
+        const lkey = loserId + ">" + keepId;
+        let target;
+        if (led[lkey]) {
+          target = Number(led[lkey].base || 0) + Number(led[lkey].amount || 0);
+        } else {
+          led[lkey] = { loser: loserId, keep: keepId, amount: amount, base: Number(keep.openingBalance || 0),
+            at: new Date().toISOString(), state: "pending" };
+          pharmaDupLedgerSave(led);
+          target = Number(keep.openingBalance || 0) + amount;
+        }
+        keep.openingBalance = target;
+        moved += amount;
+        removedRows++;
+        (journalEntries || []).forEach(function (en) {
+          ((en && en.lines) || []).forEach(function (l) {
+            if (l && Number(l.accountId) === loserId) l.accountId = keepId;
+          });
+        });
+        chain = chain.then(function () {
+          return client.from("accounts").update({
+            opening_debit: target < 0 ? 0 : target,
+            opening_credit: target < 0 ? -target : 0
+          }).eq("org_id", org).eq("local_id", keepId);
+        }).then(function () {
+          return client.from("journal_lines").update({ account_id: String(keepId) })
+            .eq("org_id", org).eq("account_id", String(loserId));
+        }).then(function () {
+          return client.from("accounts").delete().eq("org_id", org).eq("local_id", loserId);
+        }).then(function () {
+          accounts = (accounts || []).filter(function (a) { return Number(a.id) !== loserId; });
+          const l2 = pharmaDupLedgerLoad();
+          if (l2[lkey]) { l2[lkey].state = "done"; l2[lkey].confirmed = target; pharmaDupLedgerSave(l2); }
+        });
+      });
+    });
+    return chain.then(function () {
+      try { saveAccounts(); } catch (e) { }
+      try { persistJournal(); } catch (e) { }
+      try { if (typeof renderAccounts === "function") renderAccounts(); } catch (e) { }
+      try {
+        addActivity("دمج أكواد مكررة على السحابة",
+          "اتدمج " + removedRows + " صف مكرر في صف واحد، رصيد منتقل " + moved.toFixed(2) +
+          "، وسطور القيود اتحولت للصف الباقي.");
+      } catch (e) { }
+      pharmaDupSweepBusy = false;
+      return removedRows;
+    }).catch(function (err) {
+      pharmaDupSweepBusy = false;
+      try { console.warn("[pharma] dup sweep failed", err); } catch (e) { }
+      return -1;
+    });
+  }
   function mergeAccountsCloudLocal(cloudArr, localArr) {
     cloudArr = Array.isArray(cloudArr) ? cloudArr : [];
     localArr = Array.isArray(localArr) ? localArr : [];
@@ -32969,6 +33096,8 @@ const pwEye = document.getElementById("btnShowPass");
     step("suppliers", S.suppliers, suppliers, function (v) { suppliers = v; });
     step("treasury", S.treasury, treasury, function (v) { treasury = v; });
     const am = mergeAccountsCloudLocal(S.accounts, accounts);
+    /* 🧱 بناء 151: بعد اعتماد الدليل، ادمج أي كود مكرر على السحابة نفسها. */
+    try { setTimeout(function () { try { pharmaCloudDupSweep(); } catch (e) { } }, 1500); } catch (e) { }
     accounts = am.merged;
     if (am.extras > 0) changed.push("accounts");
     step("sales", S.sales, sales, function (v) { sales = v; });
