@@ -3527,10 +3527,26 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
+  /* 🧱 بناء 154: زي ميزان — العلامة الميتة بتتشال أول ما الشريط يرسم للشركة،
+     ويتكتب سطر في سجل التدقيق يقول إيه اللي اتشال. */
+  let rejPrunedOrgs = {};
   function rejectedRowsList() {
     try {
       const R = window.MIZAN_SYNC_REJECT;
-      const l = (R && typeof R.list === "function") ? R.list() : [];
+      if (!R) return [];
+      const org = (typeof DATA !== "undefined" && DATA.orgId) ? String(DATA.orgId() || "") : "";
+      if (org && !rejPrunedOrgs[org] && typeof R.prune === "function") {
+        rejPrunedOrgs[org] = true;
+        try {
+          const gone = R.prune(org) || [];
+          if (gone.length) {
+            const names = gone.slice(0, 8).map(function (g) { return (g.table || "صف") + " " + g.id; }).join("، ");
+            addActivity("صفوف مرفوضة", "اتشال " + gone.length + " علامة رفض قديمة لأن صفوفها اتشالت أو اتصحّحت: " +
+              names + (gone.length > 8 ? " وغيرهم" : "") + " — مافيش صف مستني إصلاح منها.");
+          }
+        } catch (e) { }
+      }
+      const l = (typeof R.list === "function") ? R.list() : [];
       return Array.isArray(l) ? l : [];
     } catch (e) { return []; }
   }

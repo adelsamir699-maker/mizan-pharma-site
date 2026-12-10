@@ -197,6 +197,30 @@
     if (o[k]) { delete o[k]; syncRejectSave(o); }
   }
   function syncRejectClearAll() { syncRejectSave({}); }
+  /* 🧱 بناء 154: العلامة الميتة (صفها اتشال أو اتصحّح) كانت بتفضل على الجهاز للأبد والشريط
+     يفضل ظاهر لصاحب الشركة من غير سبب. بقت تتشال زي ميزان، وبترجّع اللي اتشال. */
+  function syncRejectExists(table, id) {
+    try {
+      var m = META[String(table)];
+      if (!m || typeof m.local !== "function") return false;
+      var list = m.local() || [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && Number(list[i].id) === Number(id)) return true;
+      }
+      return false;
+    } catch (e) { return false; }
+  }
+  function syncRejectPrune() {
+    var o = syncRejectLoad(), gone = [];
+    Object.keys(o).forEach(function (k) {
+      var p = k.split(":");
+      if (syncRejectExists(p[0], Number(p[1]))) return;
+      gone.push({ table: p[0], id: Number(p[1]), at: (o[k] && o[k].t) || 0, msg: (o[k] && o[k].msg) || "" });
+      delete o[k];
+    });
+    if (gone.length) syncRejectSave(o);
+    return gone;
+  }
   function syncRejectList() {
     var o = syncRejectLoad();
     return Object.keys(o).map(function (k) {
@@ -2872,6 +2896,7 @@
       list: syncRejectList,
       clear: syncRejectClear,
       clearAll: syncRejectClearAll,
+      prune: syncRejectPrune,
       isPermanent: isPermanentReject
     };
   } catch (e) { }
