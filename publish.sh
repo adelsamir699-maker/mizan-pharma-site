@@ -40,6 +40,12 @@ echo "checks passed: app.js $APP_SIZE bytes, build $N, SW_VERSION $SW, $STAMPS c
 if [ "${DRY:-0}" = "1" ]; then echo "dry run: nothing pushed"; exit 0; fi
 ORIGIN=$(git config --get remote.origin.url)
 SLUG=$(printf '%s' "$ORIGIN" | sed -E 's#^https://github.com/##; s#^ssh://git@github.com/##; s#^git@github.com:##; s#\.git$##')
-KEY="${MIZAN_SSH_KEY:-$HOME/.ssh/mizan_web}"
+# 🔑 كل ريبو وليه مفتاحه: MIZAN_SSH_KEY لو اتمرر، وإلا المفتاح حسب اسم الريبو.
+case "$SLUG" in
+  *mizan-desktop*) DEF_KEY="/downloads/mizan_desktop" ;;
+  *pharma*) DEF_KEY="/downloads/mizan_pharma" ;;
+  *)        DEF_KEY="/downloads/mizan_web" ;;
+esac
+KEY="${MIZAN_SSH_KEY:-$DEF_KEY}"
 [ -f "$KEY" ] || { echo "REFUSED: no deploy key at $KEY" >&2; exit 1; }
 GIT_SSH_COMMAND="ssh -i $KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" git push "git@github.com:$SLUG.git" main

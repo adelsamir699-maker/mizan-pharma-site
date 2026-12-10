@@ -34183,10 +34183,10 @@ const pwEye = document.getElementById("btnShowPass");
   /* 🧩 بناء 424: الملف الكامل للنسخة المكتبية أكبر من حد جيت هب للملف الواحد، فبيتخزن جزئين
      على نفس الموقع، والزرار بيجيبهم ويجمعهم في المتصفح ويسلّم العميل ملف واحد جاهز. */
   const LIC_DL_NAME = LIC_PH ? "MizanPharma-Setup.exe" : "MizanPharma-Setup.exe";
-    /* 2026-12-09: مثبّت النسخة المكتبية 1.0.9 (تسطيب بضغطة واحدة).
-     أصل واحد في إصدار جيت هب العام، والرابط بيتبني من نفس الاسم. */
+    /* 2026-12-10 (بناء 524/156): «دائماً الأحدث» — الرابط بيشاور على releases/latest،
+     فأي إصدار جديد يتاح للعميل من غير ما نلمس الموقع. الإصدار لازم يكون release عادي (مش draft/prerelease). */
   const LIC_DL_PARTS = [
-    "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/download/v1.0.9/" + LIC_DL_NAME
+    "https://github.com/adelsamir699-maker/adelsamir699-maker.github.io/releases/latest/download/" + LIC_DL_NAME
   ];
   function licDownloadDesktop(btn) {
     /* المثبّت بينزل كرابط مباشر من إصدار جيت هب — مش fetch في الذاكرة (الملف 120 ميجا) */
