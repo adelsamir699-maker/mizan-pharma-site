@@ -13481,6 +13481,7 @@ function saveSettings() {
       try { nbClaimNow(false); } catch (e) { }
       _no294 = { no: _srv450, seq: 0, takenBefore: 0 };
     } else {
+      try { if (nbActive() && nbMyCode() > 0 && !nbClaimSatisfied()) await nbClaimNow(true); } catch (e) { }
       if (!nbOfflineSaleOk453()) {
         try {
           toast("⚠️ مش قادرين نجيب رقم الفاتورة من السحابة دلوقتي، والجهاز ده مالوش نطاق أرقام — الحفظ مقفول عشان الأرقام ما تتصادمش.\nاتصل بالنت وسجّل الفاتورة، أو اطلب من صاحب الشركة يحدد للجهاز نطاق أرقام من «إعدادات مؤسستك ← نطاق أرقام الأجهزة».", "error");
@@ -21375,6 +21376,7 @@ id: nextVoucherId(),
       if (_old450v) posNumberConflictReport(_srv450v, _old450v);
       _no294v = { no: _srv450v, seq: 0, takenBefore: 0 };
     } else {
+      try { if (nbActive() && nbMyCode() > 0 && !nbClaimSatisfied()) await nbClaimNow(true); } catch (e) { }
       if (!nbOfflineSaleOk453()) {
         try { toast("⚠️ مش قادرين نجيب رقم الفاتورة من السحابة دلوقتي، والجهاز ده مالوش نطاق أرقام — الحفظ مقفول عشان الأرقام ما تتصادمش. اتصل بالنت، أو اطلب من صاحب الشركة يحدد نطاق أرقام للجهاز.", "error"); } catch (e) { }
         return;
@@ -24401,17 +24403,47 @@ id: nextVoucherId(),
         const ok = !!(d && d.ok === true);
         const rec = { code: code, ok: ok, at: now, error: (d && d.error) || (r && r.error && r.error.message) || "" };
         try { MZNS.set(nbClaimKey(), JSON.stringify(rec)); } catch (e) { }
+        if (!ok) { try { nbMarkLocalEdition((r && r.error) || d); } catch (e) { } }
         if (!ok && rec.error === "held_by_other") {
           try { toast("⚠️ نطاق الأرقام " + code + " شغّال على جهاز تاني دلوقتي — البيع أونلاين شغال عادي، لكن الأوفلاين مقفول على الجهاز ده. اقفل البرنامج على الجهاز التاني، أو اطلب من صاحب الشركة يحدد للجهاز نطاق تاني.", "warning"); } catch (e) { }
         }
         return ok;
-      }).catch(function () { return false; });
+      }).catch(function (err) { try { nbMarkLocalEdition(err); } catch (e) { } return false; });
     } catch (e) { return Promise.resolve(false); }
+  }
+  /* 🧱 بناء 1.0.14: النسخة المحلية — الديسكتوب مفيش عنده mizan_nb_claim،
+     فالحجز المطلوب من الجهاز هو: الترقيم مفعّل + الجهاز ليه رقم نطاق + مفيش held_by_other. */
+  const LS_LOCAL_EDITION = "mizan_local_edition_v1";
+  function nbLocalEdition() {
+    try {
+      if (window.MIZAN_LOCAL_EDITION === true) return true;
+      return MZNS.get(LS_LOCAL_EDITION) === "1";
+    } catch (e) { return false; }
+  }
+  function nbMarkLocalEdition(err) {
+    const msg = String((err && (err.message || err.error_description || err.msg)) || err || "");
+    const code = String((err && (err.code || err.status)) || "");
+    if (code === "42883" || /النسخة المحلية|local edition|not available in the local/i.test(msg)) {
+      try { MZNS.set(LS_LOCAL_EDITION, "1"); } catch (e) { }
+      return true;
+    }
+    return false;
+  }
+  function nbClaimHeld() {
+    const c = nbClaimCache();
+    return !!(c && c.ok !== true && String(c.error || "") === "held_by_other");
+  }
+  function nbClaimSatisfied() {
+    try {
+      if (nbClaimOk()) return true;
+      if (nbClaimHeld()) return false;
+      return !!(nbLocalEdition() && nbActive() && nbMyCode() > 0);
+    } catch (e) { return false; }
   }
   /* 🧱 بناء 453/454: هل الجهاز مسموح له يبيع أوفلاين؟ لازم نطاق أرقام من صاحب الشركة **و**
      حجزه على السيرفر مرة (التثبيت ده هو اللي شايل الكود). */
   function nbOfflineSaleOk453() {
-    try { return !!(nbActive() && nbMyCode() && nbClaimOk()); } catch (e) { return false; }
+    try { return !!(nbActive() && nbMyCode() && nbClaimSatisfied()); } catch (e) { return false; }
   }
 
   /* 🧱 بناء 462 (طلب المالك 08/12): تأكيد الحفظ يظهر فورًا — «تم الحفظ — جارٍ الرفع» — والموجة
@@ -32797,7 +32829,7 @@ const pwEye = document.getElementById("btnShowPass");
       removed = (q && Array.isArray(q.r)) ? q.r.map(Number) : [];
     } catch (e) { }
     const pendingSet = new Set(pending), removedSet = new Set(removed);
-    const purge = [], extras = [], dropped = [], droppedIds = [];
+    const purge = [], extras = [], dropped = [], droppedIds = [], keptDup = [];
     const localById = {};
     localArr.forEach(function (r) { if (r && r.id != null) localById[String(r.id)] = r; });
     /* تعديل محلي حوّل كود حساب موجود لكود مستخدم ⇒ السحابة هي المصدر، ما يترفعش */
@@ -32818,19 +32850,24 @@ const pwEye = document.getElementById("btnShowPass");
       const id = Number(r.id);
       const code = String(r.code || "").trim();
       const duplicate = !!(code && codes[code] && codes[code] !== String(id));
-      if (pendingSet.has(id) && !removedSet.has(id) && !duplicate) extras.push(r);
-      else {
-        dropped.push(r);
-        droppedIds.push(id);
-        if (duplicate && pendingSet.has(id)) {
-          warnAccountOnce("dupstale:" + code + ":" + id,
-            "تحذير: حساب قديم بالكود " + code + " اتشال من طابور الرفع عشان الكود موجود على السحابة — ما اتنشأش تكرار.");
+      /* 🛑 بناء 150 (وقفة أمان، نفس ميزان 499): الصف المكرر ما بيتشالش من الجهاز خلاص.
+         إسقاطه بيضيّع رصيده الافتتاحي وقيوده نهائياً (السحابة ما شافتهوش). الصف يفضل
+         في الدليل برصيده، ويتشال من طابور الرفع بس عشان ما يفضلش يترفض للأبد. */
+      if (duplicate) {
+        extras.push(r);
+        keptDup.push(id);
+        if (pendingSet.has(id)) {
+          warnAccountOnce("dupkeep:" + code + ":" + id,
+            "تحذير: حساب محلي بالكود " + code + " مكرر مع حساب على السحابة — سايبه على الجهاز برصيده لحد ما يتصلّح الدمج.");
         }
+        return;
       }
+      if (pendingSet.has(id) && !removedSet.has(id)) extras.push(r);
+      else { dropped.push(r); droppedIds.push(id); }
     });
-    if (purge.length || droppedIds.length) {
+    if (purge.length || droppedIds.length || keptDup.length) {
       const nextPending = new Set(pendingSet), nextRemoved = new Set(removedSet);
-      purge.concat(droppedIds).forEach(function (id) { nextPending.delete(id); nextRemoved.delete(id); });
+      purge.concat(droppedIds).concat(keptDup).forEach(function (id) { nextPending.delete(id); nextRemoved.delete(id); });
       try { outboxSave("accounts", nextPending, nextRemoved); } catch (e) { }
     }
     if (dropped.length) {
