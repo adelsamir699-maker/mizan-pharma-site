@@ -1405,6 +1405,11 @@
     const primary = (ledgerReady && !treasurySubOn()) ? treasuryPrimaryByAccount() : {};
     treasury.forEach((tr) => {
       const tid = Number(tr.id);
+      if (typeof treasuryOpeningUnbacked === "function" && treasuryOpeningUnbacked(tr)) {
+        tr.balance = round2(Number(tr.openingBalance) || 0);
+        try { syncTreasuryItemToSett(tr); } catch (e) { }
+        return;
+      }
       if (ledgerReady && !treasurySubOn()) {
         const a = accForTreasuryAcc(tr);
         if (a) {
@@ -17526,6 +17531,7 @@ id: nextVoucherId(),
         sb.textContent = "🧾 تسوية افتتاحية للصناديق بلا قيد (" + nu + ")";
       }
       if (typeof treasuryReconOnce === "function") treasuryReconOnce();
+      if (typeof treasuryArchiveAudit === "function") treasuryArchiveAudit();
     } catch (e) { }
     const tbody = $("#dgvTreasury tbody");
     tbody.innerHTML = "";
@@ -23385,7 +23391,7 @@ id: nextVoucherId(),
     return acc;
   }
   function syncTreasuryOpeningEntry(t) {
-    if (!t || !treasurySubOn()) return null;
+    if (!t) return null;
     var refId = "TACC:" + t.id;
     var existing = (journalEntries || []).filter(function (j) { return j && String(j.refId || "") === refId; });
     var opening = round2(Number(t.openingBalance) || 0);
@@ -23399,8 +23405,10 @@ id: nextVoucherId(),
       }
       return null;
     }
-    var sub = ensureTreasuryAcc(t), parent = treasuryParentAcc(t), eq = openingEquityAcc();
-    if (!sub || !parent || Number(sub.id) === Number(parent.id) || !eq) return null;
+    /* بناء 153: بدون مفتاح الحسابات الفرعية القيد بيترحّل على حساب الصندوق نفسه. */
+    var sub = treasurySubOn() ? ensureTreasuryAcc(t) : accForTreasuryAcc(t);
+    var eq = openingEquityAcc();
+    if (!sub || !eq) return null;
     var lines = opening > 0
       ? [{ accountId: Number(sub.id), debit: opening, credit: 0 }, { accountId: Number(eq.id), debit: 0, credit: opening }]
       : [{ accountId: Number(sub.id), debit: 0, credit: -opening }, { accountId: Number(eq.id), debit: -opening, credit: 0 }];
@@ -27078,6 +27086,48 @@ id: nextVoucherId(),
     const k = String(kind || "cash");
     return (k === "bank" || k === "instapay") ? "bank" : k;
   }
+  /* 🧾 بناء 153: الرصيد الافتتاحي المخزّن يفضل رصيد للصندوق حتى لو مفتاح الحسابات
+     الفرعية مقفول — بدل ما يتصفّر ويختفي من الشاشة والمركز المالي. */
+  function treasuryOpeningUnbacked(t) {
+    if (!t || t.deleted) return false;
+    const op = bsRound(Number(t.openingBalance) || 0);
+    if (!op) return false;
+    const hasTacc = (journalEntries || []).some(function (j) {
+      return j && String(j.refId || "") === "TACC:" + t.id;
+    });
+    if (hasTacc) return false;
+    let a = null;
+    try { a = accForTreasuryAcc(t); } catch (e) { a = null; }
+    if (!a) return false;
+    try { return bsRound(accountCurrent(a)) === 0; } catch (e) { return false; }
+  }
+  /* 🗄️ بناء 522: صندوق محذوف وعليه فلوس = أرشفة مش حذف. الرصيد بيفضل في سطره في
+     شاشة الخزينة، وبنكتب سطر تدقيق مرة واحدة لكل صندوق عشان الحذف ما يعدّيش صامت. */
+  function treasuryArchiveAudit() {
+    const boxes = (treasury || []).filter(function (t) {
+      return t && t.deleted && Math.abs(Number(t.balance) || 0) > 0.005;
+    });
+    if (!boxes.length) return 0;
+    let org = "";
+    try { org = (DATA && DATA.orgId && DATA.orgId()) || ""; } catch (e) { org = ""; }
+    const key = "mizan_treasury_archive_v1:" + org;
+    let seen = {};
+    try { seen = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (e) { seen = {}; }
+    let n = 0;
+    boxes.forEach(function (t) {
+      const id = String(t.id);
+      if (seen[id]) return;
+      seen[id] = 1; n++;
+      try {
+        addActivity("أرشفة صندوق محذوف عليه رصيد",
+          "الصندوق «" + (t.name || "") + "» اتحذف وعليه رصيد " + (Number(t.balance) || 0).toFixed(2) +
+          " ج.م. الحذف ما اتنفّذش كإخفاء: الرصيد فاضل في سطره في شاشة الخزينة، وما بيتحسبش في أي تقرير لحد ما يتحوّل لصندوق حي.");
+      } catch (e) { }
+    });
+    if (n) { try { localStorage.setItem(key, JSON.stringify(seen)); } catch (e) { } }
+    return n;
+  }
+
   function treasuryBoxGap(t) {
     if (!t || t.deleted) return 0;
     const stored = bsRound(Number(t.balance || 0));
@@ -27110,14 +27160,14 @@ id: nextVoucherId(),
     const t = (treasury || []).find(function (x) { return x && Number(x.id) === Number(id); });
     if (!t) return { ok: false, reason: "missing" };
     if (!treasuryBoxUnsettled(t)) return { ok: false, reason: "settled" };
-    if (!treasurySubOn()) return { ok: false, reason: "suboff" };
+
     if (String(t.accountCode || "").trim()) return { ok: false, reason: "linked" };
     const amt = treasuryBoxGap(t);
     const stored = bsRound(Number(t.balance || 0));
     const before = treasuryLedgerOf(t);
     /* المبلغ الحالي لقيد التسوية (لو موجود) + الفرق ⇒ الدليل يقفل على الرصيد المخزّن بالحرف */
     let curTacc = 0, subAcc = null;
-    try { subAcc = ensureTreasuryAcc(t); } catch (e) { subAcc = null; }
+    try { subAcc = treasurySubOn() ? ensureTreasuryAcc(t) : accForTreasuryAcc(t); } catch (e) { subAcc = null; }
     (journalEntries || []).forEach(function (jj) {
       if (!jj || String(jj.refId || "") !== "TACC:" + t.id) return;
       (jj.lines || []).forEach(function (l) {
@@ -27158,7 +27208,7 @@ id: nextVoucherId(),
   function openTreasurySettleDialog() {
     const rows = treasuryUnsettledBoxes();
     if (!rows.length) { toast("مفيش صناديق برصيد مخزّن بلا قيد — كل رصيد وراه قيد.", "info"); return; }
-    if (!treasurySubOn()) { toast("ترحيل قيد التسوية محتاج حساب فرعي لكل صندوق (مفتاح الحسابات الفرعية مقفول).", "warning"); return; }
+
     const old = document.getElementById("mzSettleTreasuryModal"); if (old) old.remove();
     const wrap = document.createElement("div");
     wrap.id = "mzSettleTreasuryModal";
