@@ -19734,19 +19734,27 @@ id: nextVoucherId(),
     try {
       if (!csetData && !vanBootKickRetried && window.DATA && DATA.clientSett) {
         vanBootKickRetried = true;
-        setTimeout(() => {
-          try {
-            DATA.clientSett().then((p) => {
-              if (!p || csetData) return;
-              csetData = csetHydrateCars(p);
-              csetData.__online = true;
-              try { applyTaxSettingsFromSett(p); } catch (e) { }
-              try { syncTreasuryFromSett(); } catch (e) { }
-              try { applyFeatureGating(); } catch (e) { }
-              try { vanRepBootKick(); } catch (e) { }
-            }).catch(() => { });
-          } catch (e) { }
-        }, 2500);
+        /* ⏱ الجلسة بتاخد ثواني بعد فتح الصفحة، فمحاولة واحدة على 2.5 ثانية بتفوت.
+           سلسلة محاولات لحد ما سجل الإعدادات ينزل (أو نقف بعد ~45 ثانية). */
+        const delays = [3000, 6000, 10000, 15000, 25000];
+        const attempt = (i) => {
+          if (csetData || i >= delays.length) return;
+          setTimeout(() => {
+            if (csetData) return;
+            try {
+              DATA.clientSett().then((p) => {
+                if (!p || csetData) { attempt(i + 1); return; }
+                csetData = csetHydrateCars(p);
+                csetData.__online = true;
+                try { applyTaxSettingsFromSett(p); } catch (e) { }
+                try { syncTreasuryFromSett(); } catch (e) { }
+                try { applyFeatureGating(); } catch (e) { }
+                try { vanRepBootKick(); } catch (e) { }
+              }).catch(() => { attempt(i + 1); });
+            } catch (e) { attempt(i + 1); }
+          }, delays[i]);
+        };
+        attempt(0);
       }
     } catch (e) { }
     try {
