@@ -20162,8 +20162,11 @@ id: nextVoucherId(),
     const keys = [];
     const push = (v) => { const s = vanIdNorm(v); if (s && keys.indexOf(s) < 0) keys.push(s); };
     try { push(activityUser()); } catch (e) {}
-    try { const m = (DATA && DATA.me && DATA.me()); if (m) { push(m.username); push(m.full_name); push(m.name); push(m.email); push(String(m.email || "").split("@")[0]); } } catch (e) {}
-    try { const cs = currentAcct(); if (cs) { push(cs.username); push(cs.user_id); push(cs.id); push(cs.email); push(cs.full_name); push(cs.name); push(cs.phone); } } catch (e) {}
+    /* 🆕 بناء 531: `DATA.me()` بيرجّع `login_name` مش `username` — فاسم الدخول (qa_rep1)
+       مكانش داخل مفاتيح الهوية أبدًا، وسجل السيارة مكتوب فيه اسم الدخول ⇒ المندوب ما
+       بيتعرفش كصاحب سيارة على أي جهاز. */
+    try { const m = (DATA && DATA.me && DATA.me()); if (m) { push(m.username); push(m.login_name); push(m.full_name); push(m.name); push(m.email); push(String(m.email || "").split("@")[0]); } } catch (e) {}
+    try { const cs = currentAcct(); if (cs) { push(cs.username); push(cs.login_name); push(cs.user_id); push(cs.id); push(cs.email); push(cs.full_name); push(cs.name); push(cs.phone); } } catch (e) {}
     try { if (DATA && DATA.email) push(DATA.email()); } catch (e) {}
     try {
       const uname = vanIdNorm(activityUser());
