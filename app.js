@@ -5651,6 +5651,10 @@ function saveSettings() {
        العادية بتاعة البرنامج»): شاشة البيع **مفتوحة للمندوب** كذلك — بس مخزنه المثبّت هو
        سيارة المندوب (انظر `applyPosRepMode`) والحفظ بيطلع فاتورة سيارة (عهدة/حمولة/نقدية). */
     if (name === "sales") return true;
+    /* 🚚 بناء 159 (قرار المالك 2026-12-11): مندوب السيارة لازم يشوف شاشة «العملاء» —
+       بيدخل عليه العميل ويحصّل منه، والتحصيل بيخصم رصيد العميل بس. مفتوحة للمندوب
+       زي شاشة البيع بالحرف، ومش بتفتح لمستخدم تاني ولا بتغيّر صلاحيات حد. */
+    if (name === "customers") { try { if (vanIsRepUser()) return true; } catch (e) { } }
     // 🆕 بناء 131: أي «لأ» صريحة (من مستوى الشركة أو مستوى الحساب) بتقطع هنا —
     // قبل أي اختصار «صاحب الشركة»، فقرار التحديد ما بيرجعش «كل الصلاحيات».
     if (permExplicitlyOff(name)) return false;
@@ -7404,6 +7408,11 @@ function saveSettings() {
     const pd = $("#pCheckDue"); if (pd) pd.value = todayISO();
     applyTreasuryFilter();
     updateWalletFields();
+    /* 🚚 بناء 527: مندوب السيارة — التحصيل النقدي على العربية، الخزينة للشيك/البنك بس */
+    try {
+      const _lbl = $("#lblPTreasury");
+      if (_lbl) _lbl.textContent = vanIsRepUser() ? "التحصيل النقدي بيتسجّل على العربية (ذمتك) — الخزينة للشيك/البنك:" : "الخزينة / الحساب:";
+    } catch (e) { }
     showModal("mPayDebt");
   }
 
@@ -7521,6 +7530,41 @@ function saveSettings() {
     }
     if ($("#pMethod").value.includes("محفظة")) {
       notes += " | محفظة: من " + $("#pWalletFrom").value.trim() + " إلى " + $("#pWalletTo").value.trim();
+    }
+
+    /* 🚚 بناء 527 (قرار المالك 2026-12-11: «التحصيل بيتسجّل على العربية»): مندوب السيارة لما
+       يحصّل نقدًا من عميل، الفلوس بتقف على حسابه (ذمم مناديب المبيعات) زي بيع المندوب
+       بالحرف — مش على خزينة الشركة. مديونية العميل تقل، ومفيش أي ربط بفاتورة، والنقدية
+       بتتحوّل لخزينة وقت تصفية الرحلة. الشيك/البنك/المحفظة بيفضلوا على مسارهم. */
+    const _pm = $("#pMethod").value;
+    if (vanIsRepUser() && !_pm.includes("شيك") && !_pm.includes("بنكي") && !_pm.includes("إنستا") && !_pm.includes("محفظة")) {
+      const custR = customers.find((c) => c.id === cid);
+      if (!custR) { toast("العميل مش موجود.", "error"); return; }
+      ensureJrnStd();
+      const repAccR = vanRepAcc(activityUser());
+      const debtAccR = accByCode("1.1.5", "مديونيات العملاء");
+      if (!repAccR || !debtAccR) { toast("حساب المديونيات أو حساب المندوب ناقص في دليل الحسابات — أكمله من شاشة الحسابات.", "error"); return; }
+      custR.currentBalance = Math.round((custR.currentBalance - amount) * 100) / 100;
+      const txIdR = nextTxId();
+      const txRowR = { id: txIdR, customerId: cid, treasuryId: null, treasuryName: "على العربية",
+        paymentMethod: _pm, date: todayISO(), desc: notes || "تحصيل نقدي من العميل — على العربية",
+        debit: 0, credit: amount };
+      txs.push(txRowR);
+      const jR = { id: nextJournalId(), number: jrnNo(), date: todayISO(),
+        desc: "تحصيل من " + custR.nameAr + " — على العربية (" + activityUser() + ") — " + fmt(amount) + " ج.م",
+        ref: "تحصيل مندوب", refType: "تحصيل مندوب", refId: txIdR,
+        debit: amount, credit: amount,
+        lines: [{ accountId: Number(repAccR.id), debit: amount, credit: 0 }, { accountId: Number(debtAccR.id), debit: 0, credit: amount }] };
+      settleJrnLines(jR.lines, 1);
+      journalEntries.push(jR);
+      saveCustomers(); saveTxs(); persistJournal(); saveAccounts();
+      try { renderJournal(); } catch (e) { }
+      hideModal("mPayDebt");
+      addActivity("تحصيل مديونية (مندوب)", "تحصيل " + fmt(amount) + " ج.م من " + custR.nameAr + " — على العربية");
+      toast("تم تسجيل التحصيل على العربية، ومديونية العميل قلت.", "success");
+      renderTable();
+      renderDashboard();
+      return;
     }
 
     const cust = customers.find((c) => c.id === cid);
