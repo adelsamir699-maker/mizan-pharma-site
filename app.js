@@ -9768,7 +9768,11 @@ function saveSettings() {
   }
 
   function ensureSettData(retry) {
-    if (csetData || !(A.online && DATA && DATA.clientSett)) {
+    /* 🆕 بناء 532: نداء إعدادات المؤسسة قبل وجود جلسة بيرجع permission denied (anon)
+       وبيتسجل في لوج السحابة كطلب فاشل. من غير جلسة ما فيش نداء أصلًا. */
+    var _isLocalDev = (location.protocol === 'local:');
+    var _hasSes = _isLocalDev || !(window.DATA && DATA.sesHas) || !!DATA.sesHas();
+    if (csetData || !(A.online && DATA && DATA.clientSett) || !_hasSes) {
       if (csetData) syncTreasuryFromSett();
       return Promise.resolve(csetData);
     }
@@ -19741,6 +19745,8 @@ id: nextVoucherId(),
           if (csetData || i >= delays.length) return;
           setTimeout(() => {
             if (csetData) return;
+            /* 🆕 بناء 532: نفس السبب — ما نضربش السحابة بنداء قبل الجلسة؛ نستنى الدورة اللي بعدها. */
+            try { if (location.protocol !== 'local:' && window.DATA && DATA.sesHas && !DATA.sesHas()) { attempt(i + 1); return; } } catch (e) { }
             try {
               DATA.clientSett().then((p) => {
                 if (!p || csetData) { attempt(i + 1); return; }
