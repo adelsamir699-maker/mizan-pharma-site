@@ -9767,7 +9767,7 @@ function saveSettings() {
     return p;
   }
 
-  function ensureSettData() {
+  function ensureSettData(retry) {
     if (csetData || !(A.online && DATA && DATA.clientSett)) {
       if (csetData) syncTreasuryFromSett();
       return Promise.resolve(csetData);
@@ -9786,7 +9786,13 @@ function saveSettings() {
       applyTaxSettingsFromSett(p);
       syncTreasuryFromSett();
       return csetData;
-    }).catch(() => csetData);
+    }).catch(() => {
+      /* 🆕 بناء 528: النداء ممكن يفشل لأن الإقلاع سبق الجلسة (نداء anon ⇒ permission denied
+         على mizan_client_sett) ⇒ csetData يفضل null طول الجلسة: سجل السيارات ما بيتحمّلش،
+         المندوب ما بيتعرفش، وشاشة إعدادات المؤسسة تفضل مقفولة. محاولة تانية واحدة بعد لحظة. */
+      if (retry) return csetData;
+      return new Promise((r) => setTimeout(r, 1500)).then(() => ensureSettData(true)).catch(() => csetData);
+    });
   }
 
   function applyTaxSettingsFromSett(p) {
@@ -19717,9 +19723,18 @@ id: nextVoucherId(),
   }
   /* نقطة إقلاع واحدة: تُنادی بعد وصول أي بيانات ⇒ تعيد تقييم الهوية والبوابات والرسم.
      (كانت الهوية بتتقيس مرة واحدة قبل نزول السجل ⇒ المندوب يفضل شايف العمومي.) */
+  let vanBootKickRetried = false;
   function vanRepBootKick() {
     try { vanRepInvalidate(); } catch (e) { }
     try { applyFeatureGating(); } catch (e) { }
+    /* 🆕 بناء 528: لو سجل إعدادات المؤسسة (ومنه سجل السيارات) مش نازل، مندوب السيارة
+       بيتعرف عليه كعضو عادي. محاولة تحميل تانية مرة واحدة وبعدها إعادة تقييم البوابات. */
+    try {
+      if (!csetData && !vanBootKickRetried && A.online && window.DATA && DATA.clientSett) {
+        vanBootKickRetried = true;
+        ensureSettData().then(() => { try { applyFeatureGating(); vanRepBootKick(); } catch (e) { } }).catch(() => { });
+      }
+    } catch (e) { }
     try {
       if (!vanIsRepUser()) return;
       renderVanSales();
@@ -29152,6 +29167,14 @@ id: nextVoucherId(),
         if (!nm) { toast("اكتب اسم " + SETT_TYPES[root.__type].title + " أولًا.", "warning"); return; }
       }
       const data = settPayload(root.__prefix);
+      /* 🆕 بناء 528: لو حمولة إعدادات المؤسسة مش محمّلة، الحفظ كان بيرمي TypeError
+         (`reading 'cars'`) والمودال يفضل مفتوح. دلوقتي رسالة واضحة + إعادة تحميل. */
+      if (!data) {
+        root.hidden = true;
+        toast("إعدادات مؤسستك لسه ما اتحمّلتش من السحابة — جاري إعادة التحميل، وبعدها أضف السطر تاني. مافيش حاجة اتلخبطت.", "warning");
+        try { if (root.__prefix === "c") loadClientSettingsForm(); } catch (e) { }
+        return;
+      }
       const key = SETT_TYPES[root.__type].key;
       const list = data[key] || [];
       const rec = existing ? Object.assign({}, existing) : { id: null, name: "", created_at: new Date().toISOString() };
