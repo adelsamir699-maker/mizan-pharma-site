@@ -3019,7 +3019,7 @@
     return n;
   }
 
-  function makeRowPusher(name, listFn, sigFn) {
+  function makeRowPusher(name, listFn, sigFn, skipFn) {
     const st = {
       snap: null, dirty: new Set(), removed: new Set(), timer: null,
       busy: false, queued: false, gen: 0, waiters: [], fails: 0
