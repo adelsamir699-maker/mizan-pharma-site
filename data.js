@@ -604,7 +604,7 @@
     var p = Promise.race([bg, cap]).then(function () { if (pendingLogout === p) pendingLogout = null; });
     pendingLogout = p;
     profile = null; orgRow = null;
-    access = null; lastCreds = null; lastEmail = "";
+    access = null; lastCreds = null; lastEmail = ""; desktopAllowed = false;
     clearSessionTokens(); // خروج = نهاية الجلسة المستمرة
     return Promise.resolve();
   }
@@ -943,6 +943,7 @@
       var d = r.data;
       if (Array.isArray(d)) d = d[0] || null;
       access = d || null;
+      try { requestDesktopFlag(); } catch (e0) { }
       if (access && access.org_id) {
         // نحدّث الشركة الحالية المعروضة في التطبيق
         orgRow = { id: access.org_id, name: access.org_name };
@@ -956,6 +957,37 @@
     });
   }
   function accessInfo() { return access; }
+  // ---- 💻 فلاج النسخة المكتبية (بناء 525) ----
+  // بيتقرأ من السحابة لشركة المستخدم الحالي عبر mizan_desktop_allowed()، وافتراضيه false٫
+  // أي فشل/رفض في القراءة = false (الزرار ما يظهرش بالشك) — وعادل (superadmin) مستثنى في الواجهة٫
+  var desktopAllowed = false;
+  function desktopAllowedNow() { return desktopAllowed === true; }
+  function requestDesktopFlag() {
+    try {
+      var pr = sb.rpc("mizan_desktop_allowed");
+      return pr.then(function (r) {
+        if (r && r.error) { desktopAllowed = false; return false; }
+        var v = r.data;
+        if (Array.isArray(v)) v = v[0];
+        if (v && typeof v === "object") v = v.desktop_allowed;
+        desktopAllowed = (v === true);
+        return desktopAllowed;
+      }, function () { desktopAllowed = false; return false; });
+    } catch (e) { desktopAllowed = false; return Promise.resolve(false); }
+  }
+  // لوحة الترخيص (للمالك بس): قراءة الفلاج لكل الشركات وضبطه
+  function adminDesktopList() {
+    return sb.rpc("mizan_admin_desktop_list").then(function (r) {
+      if (r.error) throw r.error;
+      return r.data || [];
+    });
+  }
+  function adminSetDesktop(orgId, on) {
+    return sb.rpc("mizan_admin_set_desktop", { p_org: orgId, p_on: on === true }).then(function (r) {
+      if (r.error) throw r.error;
+      return true;
+    });
+  }
   // هل الميزة مفعلة للشركة الحالية؟
    function featureEnabled(key) {
       if (!access) return true;
@@ -1524,6 +1556,10 @@ function changeMyPassword(oldPass, newPass) {
     authNetErr: function () { return lastAuthNetErr; },
     requestAccess: requestAccess,
     accessInfo: accessInfo,
+    desktopAllowed: desktopAllowedNow,
+    requestDesktopFlag: requestDesktopFlag,
+    adminDesktopList: adminDesktopList,
+    adminSetDesktop: adminSetDesktop,
       featureEnabled: featureEnabled,
       featureFlag: featureFlag,
     logCreatedAccount: logCreatedAccount,
