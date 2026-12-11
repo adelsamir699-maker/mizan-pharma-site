@@ -19727,12 +19727,26 @@ id: nextVoucherId(),
   function vanRepBootKick() {
     try { vanRepInvalidate(); } catch (e) { }
     try { applyFeatureGating(); } catch (e) { }
-    /* 🆕 بناء 528: لو سجل إعدادات المؤسسة (ومنه سجل السيارات) مش نازل، مندوب السيارة
-       بيتعرف عليه كعضو عادي. محاولة تحميل تانية مرة واحدة وبعدها إعادة تقييم البوابات. */
+    /* 🆕 بناء 529: لو سجل إعدادات المؤسسة (ومنه سجل السيارات) مش نازل، مندوب السيارة
+       بيتعرف عليه كعضو عادي. الإقلاع بيسابق الجلسة فنداء الإعدادات بيرجع permission denied
+       (anon) وcsetData يفضل null طول الجلسة. محاولة تحميل تانية بعد لحظتين + إعادة تقييم
+       البوابات — مستقلة عن A.online لأنها هي نفسها اللي مش مضمونة في لحظة الإقلاع. */
     try {
-      if (!csetData && !vanBootKickRetried && A.online && window.DATA && DATA.clientSett) {
+      if (!csetData && !vanBootKickRetried && window.DATA && DATA.clientSett) {
         vanBootKickRetried = true;
-        ensureSettData().then(() => { try { applyFeatureGating(); vanRepBootKick(); } catch (e) { } }).catch(() => { });
+        setTimeout(() => {
+          try {
+            DATA.clientSett().then((p) => {
+              if (!p || csetData) return;
+              csetData = csetHydrateCars(p);
+              csetData.__online = true;
+              try { applyTaxSettingsFromSett(p); } catch (e) { }
+              try { syncTreasuryFromSett(); } catch (e) { }
+              try { applyFeatureGating(); } catch (e) { }
+              try { vanRepBootKick(); } catch (e) { }
+            }).catch(() => { });
+          } catch (e) { }
+        }, 2500);
       }
     } catch (e) { }
     try {
